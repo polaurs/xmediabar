@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][datetime]$Since,[string]$Folder='build/shots')
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 $shots = @(Get-ChildItem -LiteralPath $Folder -Filter '*.png' | Where-Object LastWriteTimeUtc -ge $Since)
-if ($shots.Count -ne 152) { throw "Expected 152 new images, got $($shots.Count)" }
+if ($shots.Count -ne 155) { throw "Expected 155 new images, got $($shots.Count)" }
 $scenes = @($shots | Where-Object Name -Like 'scene-*')
 if ($scenes.Count -ne 29 -or @($scenes | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 29) {
     throw 'The 29 full-sized scenes must be different.'
@@ -27,6 +27,7 @@ $expected = @{
     '63-settings.png'='1254x954'; '64-settings.png'='836x636'
     '65-settings.png'='836x636'; '66-settings.png'='836x636'
     '67-settings.png'='1254x954'; '68-settings.png'='836x636'; '69-settings.png'='836x636'
+    '70-panel.png'='630x831'; '71-panel.png'='630x831'; '72-settings.png'='1254x954'
 }
 $effects = @(54..61 | ForEach-Object { $expected["$_-focus.png"]='1140x696'; "$_-focus.png" })
 if (@($shots | Where-Object Name -In $effects | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 8) {

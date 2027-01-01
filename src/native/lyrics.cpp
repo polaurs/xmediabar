@@ -376,6 +376,11 @@ Lyrics parse_lyrics(wstring_view text,int duration) {
             continue;
         }
         if (s.empty())continue;
+        if (s.size()>9 && s.ends_with(L"]") && lower(s.substr(0,8))==L"[length:") {
+            const int length=clock_ms(trim(s.substr(8,s.size()-9)));
+            if(length>0 && length<=24*60*60*1000)result.declaredDuration=length;
+            continue;
+        }
         if (s.starts_with(L"[offset:") && s.ends_with(L"]")) {
             auto value=s.substr(8,s.size()-9);
             int sign=value.starts_with(L"-")?-1:1;
@@ -418,7 +423,10 @@ Lyrics parse_lyrics(wstring_view text,int duration) {
             result.lines.push_back(std::move(c));
         }
     }
-    finish(result,duration);
+    if(result.declaredDuration && result.timed && std::any_of(result.lines.begin(),result.lines.end(),[&](auto const& cue){
+        return cue.start>=result.declaredDuration;
+    }))result.declaredDuration=0;
+    finish(result,duration?duration:result.declaredDuration);
     return result;
 }
 

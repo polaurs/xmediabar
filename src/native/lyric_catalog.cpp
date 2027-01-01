@@ -92,7 +92,9 @@ vector<LyricCandidate> parse_candidates(wchar_t kind,std::string_view json) {
             item.title=clean(str(entry,L"name"));item.artist=artist_names(entry);
             item.album=clean(str(object(entry,L"album"),L"name"));
             if(item.album.empty())item.album=clean(str(object(entry,L"al"),L"name"));
-            item.length=ms(number(entry,L"duration",number(entry,L"dt"))/1000.);
+            auto length=number(entry,L"duration");
+            if(length<=0)length=number(entry,L"dt");
+            item.length=ms(length/1000.);
         }
         if(item.title.empty())continue;
         seen.insert(item.key);

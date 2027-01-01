@@ -279,41 +279,79 @@ int timeline_position(int raw, int length, int64_t age, double rate, bool playin
     return int(clamp<int64_t>(int64_t(raw)+elapsed,0,length>0 ? length : INT_MAX));
 }
 
-void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now) {
+void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now, int metadataMs) {
     const bool same=boundAt && !next.title.empty() && next.source==last.source && next.identity()==last.identity();
     if(!same){*this={};boundAt=now;}
     const bool anchored=same && last.sampled;
-    const int expected=anchored?last.time(now):0;
+    // A late player correction can arrive just beyond the old catalog length.
+    // Project first, then apply the best duration from this sample exactly once.
+    int expected=anchored?int(clamp(last.projected(now),0.,double(INT_MAX))):0;
     const bool fresh=desktop && desktop->sampled && desktop->sampled>=boundAt && desktop->sampled<=now &&
         now-desktop->sampled<5500 && desktop->duration>0;
+    // MaxSeekTime can be a moving buffer limit. Only consider a stable
+    // zero-based range from a known music app as a last-resort display hint.
+    int limit=sample.seekLimit;
+    if(!limit && same && last.durationSource==DurationSource::SeekLimit && sample.raw<=last.duration)
+        limit=last.duration;
+    if(limit!=lastLimit){lastLimit=limit;limitSince=now;}
     next.duration=sample.duration;
+    next.durationSource=next.source.starts_with(L"title/")?DurationSource::Desktop:DurationSource::Player;
     if(!next.duration) {
         next.caps&=~Seek;
-        if(fresh)next.duration=desktop->duration;
-        else if(same)next.duration=last.duration;
+        if(fresh) {
+            next.duration=desktop->duration;
+            next.durationSource=DurationSource::Desktop;
+        } else if(same && last.reported_duration()) {
+            next.duration=last.duration;
+            next.durationSource=last.durationSource;
+        } else if(metadataMs>0 && metadataMs>=sample.raw) {
+            next.duration=metadataMs;
+            next.durationSource=DurationSource::Metadata;
+        } else if(lastLimit>0 && now>=limitSince+600 && lastLimit>=sample.raw) {
+            next.duration=lastLimit;
+            next.durationSource=DurationSource::SeekLimit;
+        }
     }
     if(desktop && !fresh)next.desktopCaps&=~Seek;
     next.caps|=next.desktopCaps;
 
     // Some publishers emit all-zero placeholders or drop EndTime during
     // playback. Neither a missing range nor a cached range grants seek.
-    const bool valid=sample.raw>=0 && (sample.duration || sample.raw>0) &&
+    const bool updated=sample.stamp && sample.stamp!=stamp;
+    const bool nearEnd=next.duration>0 && expected>=next.duration-min(1200,next.duration/5);
+    const bool single=next.playing && next.repeat==1 && next.duration>0;
+    // Empty ranges during a track are common. A fresh return to zero at the
+    // boundary, or a same-song replay notification, has a different meaning.
+    const bool zero=sample.raw==0 && (updated || sample.republished);
+    const bool replay=anchored && next.playing && (
+        (nearEnd && sample.republished && (sample.raw<=0 || sample.raw==raw)) ||
+        (zero && nearEnd && !emptyRange && raw>0) ||
+        (zero && !single && next.duration && expected>=next.duration) ||
+        (zero && !next.duration && raw>0 && (next.repeat==1 || sample.republished)));
+    if(sample.raw>=0)emptyRange=!sample.duration && !sample.raw;
+    const bool valid=sample.raw>=0 && (sample.duration || sample.raw>0 || replay) &&
         (!next.duration || sample.raw<=next.duration);
     gaps=valid && sample.duration?0:min(3u,gaps+1);
-    const bool updated=sample.stamp && sample.stamp!=stamp;
     const bool seeked=valid && seekTarget>=0 && now<=seekUntil &&
         (updated || sample.raw!=raw) && std::abs(sample.raw-seekTarget)<1000;
     if(seeked || now>seekUntil)seekTarget=-1;
-    const bool loop=anchored && updated && sample.raw==0 && last.duration && expected>=last.duration;
+    if(single)expected%=next.duration;
     int position=expected;
     bool measured=false;
-    if(valid && (sample.raw!=raw || seeked || loop)) {
-        position=timeline_position(sample.raw,next.duration,sample.age,next.rate,next.playing);
+    if(replay && (sample.raw!=0 || !sample.duration || sample.age>2000)) {
+        // Metadata changed at the end but the timeline still belongs to the
+        // previous play. Don't extrapolate its stale stamp into the new play.
+        position=0;
+        measured=true;
+    } else if(valid && (sample.raw!=raw || seeked || replay)) {
+        position=timeline_position(sample.raw,single?0:next.duration,sample.age,next.rate,next.playing);
+        if(single)position%=next.duration;
         measured=true;
     } else if(!sample.duration && fresh && desktop->sampled>desktopAt && desktop->position!=desktopRaw) {
         position=desktop->position;
         if(next.playing && (!anchored || last.playing))
-            position=timeline_position(position,next.duration,now-desktop->sampled,next.rate,true);
+            position=timeline_position(position,single?0:next.duration,now-desktop->sampled,next.rate,true);
+        if(single)position%=next.duration;
         measured=true;
     } else if(!anchored && sample.raw==0 && !sample.duration) {
         // An explicit zero can start a local clock, but the timestamp of an
@@ -326,7 +364,7 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
     // A notification (even one with a fresh UTC timestamp) may just repeat
     // the last position. Keep advancing from the local anchor across those
     // events and freeze it at the pause edge, excluding time spent paused.
-    if(anchored && last.playing && next.playing && !seeked && !loop && std::abs(position-expected)<200)
+    if(anchored && last.playing && next.playing && !seeked && !replay && std::abs(position-expected)<200)
         position=expected;
     next.position=next.duration?min(position,next.duration):position;
     next.sampled=(anchored || measured)?now:0;

@@ -18,6 +18,7 @@ LyricAccent lyric_accent(Cue const& cue,bool translation);
 struct Lyrics {
     vector<Cue> lines;
     int offset=0;
+    int declaredDuration=0;
     bool timed=true, syllables=false;
     wstring source,identity;
     int index(int clock) const;
@@ -34,6 +35,7 @@ struct LyricCandidate {
 };
 struct LyricText {
     wstring main,translation,roman,provider;
+    int matchedDuration=0;
     explicit operator bool() const {return !main.empty();}
 };
 LyricText tagged_lyrics(fs::path const& path);
@@ -54,6 +56,7 @@ struct LyricQuery {
     int provider=0;
     bool embedded=false, lx=false, force=false, cache=true;
     wstring match;
+    std::optional<LyricCandidate> selection;
     bool search=false, purge=false;
     wstring qqReference;
 };
@@ -63,6 +66,7 @@ struct LyricResult {
     uint64_t revision=0;
     vector<LyricCandidate> choices;
     bool purged=false,local=false;
+    int matchedDuration=0;
 };
 LyricResult lookup_candidates(LyricQuery const& q,std::atomic<bool> const& cancel);
 LyricResult find_lyrics(LyricQuery const& request, std::atomic<bool> const& cancel);

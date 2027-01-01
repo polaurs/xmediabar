@@ -318,8 +318,12 @@ LyricText match(Track const& track,Cancel cancel,wstring& problem) {
     }
     bool missing=false;
     auto result=read_text(key,cancel,problem,missing);
-    if(result || !missing || cancel)return result;
     auto selected=std::find_if(unique.begin(),unique.end(),[&](auto const& s){return s.key==key;});
+    if(selected!=unique.end() && !track.artist.empty() && scrub(track.title)==scrub(selected->title) &&
+       credits(track.artist)==credits(selected->artist) &&
+       (track.album.empty() || selected->album.empty() || scrub(track.album)==scrub(selected->album)))
+        result.matchedDuration=selected->length;
+    if(result || !missing || cancel)return result;
     if(selected!=unique.end())for(auto const& song:songs){
         if(cancel)break;
         if(same_recording(track,*selected,song))return fetch(song.key,cancel,problem);

@@ -105,6 +105,7 @@ struct Source {
     bool playing = false, browser = false, music = false;
 };
 enum Permission : int { Toggle = 1, Previous = 2, Next = 4, Seek = 8, Repeat = 16, Shuffle = 32, Favorite = 64 };
+enum class DurationSource { Player, Desktop, Metadata, SeekLimit };
 struct Track {
     wstring source, app, player, title, artist, album;
     int duration = 0, position = 0;
@@ -113,9 +114,21 @@ struct Track {
     bool playing = false, shuffle = false, favorite = false;
     int repeat = 0, caps = 0, desktopCaps = 0;
     shared_ptr<const Picture> picture;
-    int time(Tick now) const {
+    DurationSource durationSource = DurationSource::Player;
+    int reported_duration() const {
+        return durationSource==DurationSource::Player || durationSource==DurationSource::Desktop?duration:0;
+    }
+    double projected(Tick now) const {
         const double diff = playing && sampled && now > sampled ? static_cast<double>(now - sampled)*rate : 0;
-        return int(clamp(position + diff, 0., duration ? double(duration) : double(INT_MAX)));
+        return position+diff;
+    }
+    int time(Tick now) const {
+        const double current=projected(now);
+        // A repeat-one session may not publish a new timeline when it wraps.
+        // Keep the overshoot, including when a sleeping UI misses several loops.
+        if (playing && sampled && repeat==1 && duration>0 && current>=duration)
+            return int(std::fmod(current,double(duration)));
+        return int(clamp(current, 0., duration ? double(duration) : double(INT_MAX)));
     }
     wstring identity() const {
         return title.empty() ? wstring{} : hex_id(lower(trim(artist)) + L"\n" + lower(trim(title)) + L"\n" + lower(trim(album)));
@@ -155,6 +168,8 @@ int timeline_position(int raw, int length, int64_t age, double rate, bool playin
 struct TimelineSample {
     int raw=-1, duration=0;
     int64_t age=-1, stamp=0;
+    int seekLimit=0;
+    bool republished=false;
 };
 // One per bound player. The previous published track is the monotonic clock
 // anchor. Keep the publisher's raw positions separately from extrapolated time.
@@ -162,8 +177,11 @@ struct PlaybackClock {
     int raw=-1, desktopRaw=-1, seekTarget=-1;
     int64_t stamp=0;
     Tick boundAt=0, desktopAt=0, seekUntil=0;
+    int lastLimit=0;
+    Tick limitSince=0;
+    bool emptyRange=false;
     unsigned gaps=0;
-    void apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now);
+    void apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now, int metadataMs=0);
     void seek(int ms, Tick now) { seekTarget=ms;seekUntil=now+2000; }
 };
 
@@ -175,6 +193,7 @@ public:
     ~MediaService();
     void start(Options const& options);
     void configure(Options const& options);
+    void duration_hint(Track const& track, int length);
     void queue(Request request);
     shared_ptr<const MediaState> read() const;
     void close();

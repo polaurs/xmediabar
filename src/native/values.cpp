@@ -9,6 +9,14 @@ wstring clock_value() {
     swprintf_s(time,L"%02d:%02d",local.wHour,local.wMinute);
     return time;
 }
+wstring duration_status(Track const& track) {
+    if(!track.duration)return L"等待时长";
+    PCWSTR label=L"播放器时长";
+    if(track.durationSource==DurationSource::Desktop)label=L"窗口时长";
+    else if(track.durationSource==DurationSource::Metadata)label=L"参考时长";
+    else if(track.durationSource==DurationSource::SeekLimit)label=L"进度范围估计";
+    return wstring(label)+L" "+format_time(track.duration);
+}
 wstring monitor_name(Display const& d,int i) {
     return (d.primary?L"主屏幕 ":L"显示器 ")+std::to_wstring(i+1)+L"   "+
         std::to_wstring(width(d.area))+L" × "+std::to_wstring(height(d.area));
@@ -216,7 +224,7 @@ wstring App::text(wstring_view key,int i) const {
         if(track.player==L"Spotify" && spotifyState.linked)
             s+=spotify_ready()?L"  ·  Spotify 红心":L"  ·  请检查 Spotify 绑定";
         else s+=(track.caps&Favorite)?L"  ·  播放器红心":L"  ·  本地喜欢";
-        return s;
+        return s+L"  ·  "+duration_status(track);
     }
     if(key==L"status")return sourceStatus.empty()?L"等待播放":sourceStatus;
     if(key==L"line" || key==L"translation" || key==L"roman") {
@@ -248,7 +256,7 @@ wstring App::text(wstring_view key,int i) const {
         if(demo)return L"静音演示中，未连接真实播放器";
         if(qq_smtc(track.source,track.app))
             return L"已连接 QQ 音乐 SMTC  ·  "+wstring(track.title.empty()?L"等待曲名":L"已读曲名")+
-                (track.artist.empty()?L"  ·  歌手缺失":L"  ·  已读歌手")+(track.duration?L"  ·  有时长":L"  ·  等待时长");
+                (track.artist.empty()?L"  ·  歌手缺失":L"  ·  已读歌手")+L"  ·  "+duration_status(track);
         if(get(L"qqSessions"))return L"已发现 QQ 音乐 SMTC，当前跟随其他来源";
         if(track.source==L"title/qqmusic.exe")return L"当前仅读到窗口标题，尚未收到 QQ 音乐 SMTC";
         return L"未发现 QQ 音乐 SMTC";

@@ -111,6 +111,22 @@ void App::render_setup() {
     }
     tagDrag={};
     capsulePress={};
+    if(frame>=70 && frame<=72) {
+        // No real player or text service. Render the same anchor on both
+        // sides of a wrap, with the last frame dedicated to source details.
+        demo_track(0);
+        track.repeat=1;track.playing=true;track.durationSource=DurationSource::Metadata;
+        track.position=70000;track.sampled=now-(frame==70?650:2850);
+        track.caps&=~Seek;
+        track.app=L"CloudMusic.exe";track.source=L"smtc/cloudmusic.exe";track.player=L"网易云音乐";
+        if(frame==72) {
+            auto fake=make_shared<MediaState>();
+            fake->sources.push_back({track.source,track.app,track.player,true,false,true});
+            fake->track=track;snapshot=fake;
+            demo=false;page=1;subPage=0;
+            show(Settings,836,636,1.5f);
+        } else show(Panel,420,554,1.5f);
+    }
     if(frame>=63 && frame<=69){
         // The same demo title can be played by either app. Its lyric provider
         // is independent of the transport, including when reading a cache.
@@ -225,7 +241,11 @@ bool App::capture(int index,void const* pixels,int w,int h) {
     if(index==Settings && frameNo==65 && (get(L"lines") || text(L"player")!=L"网易云音乐" || !get(L"hasTrack")))return false;
     if(index==Settings && frameNo==66 && (get(L"hasTrack") || get(L"hasPlayer") || get(L"lines") ||
        has(L"file") || has(L"offset") || has(L"retry")))return false;
-    if(index==Settings && frameNo>=67 && (get(L"preferredSource")!=(frameNo==69?0:1) ||
+    if(index==Settings && frameNo==72 && (text(L"capability").find(L"参考时长 1:12")==wstring::npos ||
+        !has(L"source")))return false;
+    if(index==Panel && (frameNo==70 || frameNo==71) && (text(L"total")!=L"1:12" ||
+       position!=(frameNo==70?70650:850) || row!=(frameNo==70?11:0) || has(L"seek")))return false;
+    if(index==Settings && frameNo>=67 && frameNo<=69 && (get(L"preferredSource")!=(frameNo==69?0:1) ||
        lyric_order(lyric_setting())!=(frameNo==69?L"QLN":L"NLQ") || prefs.priority.tags!=L"LQN"))return false;
     if(index==Settings && frameNo==62 && (!has(L"focusWords") || !has(L"focusStrength") ||
        std::count_if(view.hits.begin(),view.hits.end(),[](auto const& h){return h.action==L"effectSample";})!=8))return false;

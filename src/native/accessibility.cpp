@@ -66,7 +66,8 @@ Button identify(wstring const& name) {
     return {};
 }
 bool progress_name(wstring_view name) {
-    return among(name,{L"播放进度",L"播放位置",L"进度",L"歌曲进度",L"seek",L"playback progress",L"playback position",L"seek bar",L"track position"});
+    return among(name,{L"播放进度",L"播放位置",L"进度",L"歌曲进度",L"播放进度条",L"歌曲进度条",
+                       L"seek",L"playback progress",L"playback position",L"seek bar",L"track position"});
 }
 struct Element {
     ComPtr<IUIAutomationElement> object;
@@ -75,6 +76,7 @@ struct Element {
     ComPtr<IUIAutomationRangeValuePattern> slider;
     int state=-1;
     double low=0,high=0,value=0;
+    double fraction() const {return (value-low)/(high-low);}
 };
 struct Session {
     ComPtr<IUIAutomation> uia;
@@ -141,6 +143,56 @@ struct Session {
         }
         controls.emplace(permission,std::move(e));
     }
+    // Only use visible, unambiguous time labels flanking the same named
+    // playback control. A playlist row or a volume slider is not a clock.
+    void read_split_clock(Track& t,Element const& bar,vector<ComPtr<IUIAutomationElement>> const& labels) {
+        RECT r{};
+        if(FAILED(bar.object->get_CurrentBoundingRectangle(&r)) || r.right<=r.left || r.bottom<=r.top)return;
+        wstring left,right;
+        bool conflict=false;
+        auto consider=[&](auto const& e){
+            RECT b{};
+            if(conflict || FAILED(e->get_CurrentBoundingRectangle(&b)) || b.right<=b.left || b.bottom<=b.top)return;
+            const auto height=max(r.bottom-r.top,b.bottom-b.top);
+            if(std::abs((b.top-r.top)+(b.bottom-r.bottom))>height)return;
+            bool before=b.right<=r.left;
+            if((!before && b.left<r.right) || (before?r.left-b.right:b.left-r.right)>3*height)return;
+            BOOL hidden=TRUE;
+            if(FAILED(e->get_CurrentIsOffscreen(&hidden)) || hidden)return;
+            auto label=name_of(e.Get());
+            auto value=wstring_view(label);
+            if(!before && !value.empty() && (value.front()==L'-' || value.front()==L'−'))value.remove_prefix(1);
+            if(!clock_ms(value))return;
+            auto& slot=before?left:right;
+            if(!slot.empty() && slot!=label)conflict=true;
+            slot=std::move(label);
+        };
+        for(auto const& e:labels)consider(e);
+        if(labels.empty()) {
+            // For a long playlist the bounded text scan deliberately skips
+            // the list. Walk only the playback control's adjacent siblings.
+            ComPtr<IUIAutomationTreeWalker> walker;
+            if(FAILED(uia->get_ControlViewWalker(&walker)) || !walker)return;
+            for(bool forward:{false,true}) {
+                auto current=bar.object;
+                for(int i=0;i<6;++i) {
+                    ComPtr<IUIAutomationElement> sibling;
+                    auto hr=forward?walker->GetNextSiblingElement(current.Get(),&sibling):
+                                    walker->GetPreviousSiblingElement(current.Get(),&sibling);
+                    if(FAILED(hr) || !sibling)break;
+                    int pid=0,type=0;
+                    if(FAILED(sibling->get_CurrentProcessId(&pid)) || DWORD(pid)!=window.pid)break;
+                    if(SUCCEEDED(sibling->get_CurrentControlType(&type)) && type==UIA_TextControlTypeId)
+                        consider(sibling);
+                    current=std::move(sibling);
+                }
+            }
+        }
+        int at=0,length=0;
+        if(conflict || left.empty() || right.empty() || !parse_clock_pair(left+L"/"+right,at,length))return;
+        if(std::abs(length*bar.fraction()-at)>max(1750.,length*.015))return;
+        t.position=at;t.duration=length;t.sampled=ticks();
+    }
     void scan(Track& t,int wanted=0) {
         auto buttons=[&](ComPtr<IUIAutomationElement> const& e) {
             BOOL enabled=FALSE,offscreen=TRUE;
@@ -166,32 +218,52 @@ struct Session {
             each(UIA_ButtonControlTypeId,192,buttons);
             if(!wanted || wanted==Shuffle || wanted==Favorite)each(UIA_CheckBoxControlTypeId,48,buttons);
         }
+        bool conflict=false;
+        vector<ComPtr<IUIAutomationElement>> labels;
         if(!wanted && !t.duration) {
             std::optional<std::pair<int,int>> clock;
-            bool conflict=false;
             auto observe=[&](ComPtr<IUIAutomationElement> const& e){
                 int at=0,length=0;
-                if(!parse_clock_pair(name_of(e.Get()),at,length))return;
+                auto label=name_of(e.Get());
+                if(!parse_clock_pair(label,at,length)) {
+                    if(label.find(L':')!=wstring::npos)labels.push_back(e);
+                    return;
+                }
+                BOOL hidden=TRUE;
+                if(FAILED(e->get_CurrentIsOffscreen(&hidden)) || hidden)return;
                 if(clock && (clock->second!=length || std::abs(clock->first-at)>1250))conflict=true;
                 clock={{at,length}};
             };
             each(UIA_StatusBarControlTypeId,8,observe);
-            if(!clock)each(UIA_TextControlTypeId,80,observe);
+            if(!clock){labels.clear();each(UIA_TextControlTypeId,80,observe);}
             if(clock && !conflict){t.position=clock->first;t.duration=clock->second;t.sampled=ticks();}
         }
-        if((!wanted || wanted==Seek) && t.duration>0)each(UIA_SliderControlTypeId,24,[&](auto const& e){
-            BOOL enabled=FALSE,offscreen=TRUE;
-            e->get_CurrentIsEnabled(&enabled);e->get_CurrentIsOffscreen(&offscreen);
-            if(!enabled || offscreen || !progress_name(lower(name_of(e.Get()))))return;
-            Element item;item.object=e;
-            BOOL readonly=TRUE;
-            if(FAILED(e->GetCurrentPatternAs(UIA_RangeValuePatternId,IID_PPV_ARGS(&item.slider))) || !item.slider ||
-               FAILED(item.slider->get_CurrentIsReadOnly(&readonly)) || readonly ||
-               FAILED(item.slider->get_CurrentMinimum(&item.low)) || FAILED(item.slider->get_CurrentMaximum(&item.high)) ||
-               FAILED(item.slider->get_CurrentValue(&item.value)) || !std::isfinite(item.high-item.low) ||
-               !std::isfinite(item.value) || item.high<=item.low || item.value<item.low || item.value>item.high)return;
-            add(Seek,std::move(item));
-        });
+        if(!wanted || wanted==Seek) {
+            int count=0;
+            Element bar;
+            bool writable=false;
+            auto progress=[&](auto const& e,bool slider){
+                BOOL enabled=FALSE,offscreen=TRUE;
+                e->get_CurrentIsEnabled(&enabled);e->get_CurrentIsOffscreen(&offscreen);
+                if(offscreen || !progress_name(lower(name_of(e.Get()))))return;
+                if(++count!=1)return;
+                Element item;item.object=e;
+                BOOL readonly=TRUE;
+                if(FAILED(e->GetCurrentPatternAs(UIA_RangeValuePatternId,IID_PPV_ARGS(&item.slider))) || !item.slider ||
+                   FAILED(item.slider->get_CurrentMinimum(&item.low)) || FAILED(item.slider->get_CurrentMaximum(&item.high)) ||
+                   FAILED(item.slider->get_CurrentValue(&item.value)) || !std::isfinite(item.high-item.low) ||
+                   !std::isfinite(item.value) || item.high<=item.low || item.value<item.low || item.value>item.high)return;
+                writable=slider && enabled && SUCCEEDED(item.slider->get_CurrentIsReadOnly(&readonly)) && !readonly;
+                bar=std::move(item);
+            };
+            each(UIA_SliderControlTypeId,24,[&](auto const& e){progress(e,true);});
+            if(!wanted && !count && !t.duration)
+                each(UIA_ProgressBarControlTypeId,24,[&](auto const& e){progress(e,false);});
+            if(count==1 && bar.object) {
+                if(!wanted && !t.duration && !conflict)read_split_clock(t,bar,labels);
+                if(t.duration>0 && writable)add(Seek,std::move(bar));
+            }
+        }
         for(auto const& [cap,item]:controls){
             t.caps|=cap;t.desktopCaps|=cap;
             if(cap==Toggle && item.state>=0)t.playing=item.state!=0;
@@ -199,7 +271,7 @@ struct Session {
             if(cap==Repeat)t.repeat=item.state;
             if(cap==Shuffle)t.shuffle=item.state==1;
             if(cap==Seek && !t.sampled) {
-                t.position=int(std::round(t.duration*(item.value-item.low)/(item.high-item.low)));t.sampled=ticks();
+                t.position=int(std::round(t.duration*item.fraction()));t.sampled=ticks();
             }
         }
     }

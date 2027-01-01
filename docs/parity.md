@@ -2,6 +2,12 @@
 
 以 [Melos V2.0.31 的说明](https://github.com/Yourkaikai/Melos/blob/4a56f5146e1e434de9b0c03f0e3335647d3ab764/README.md)、[公开功能取舍](https://github.com/Yourkaikai/Melos/blob/4a56f5146e1e434de9b0c03f0e3335647d3ab764/docs/PRODUCT_COMMITMENTS.md) 和 [播放器指引](https://github.com/Yourkaikai/Melos/blob/4a56f5146e1e434de9b0c03f0e3335647d3ab764/docs/PLAYER_SETTINGS.md) 为参照。固定版本用于说明范围，后续上游变更未计入。此处描述的是 XMediaBar 的独立实现，实测和模拟范围见 [验收记录](verification.md)。
 
+## 网易云音乐 Windows 客户端
+
+「媒体源 → 选择来源」显示当前时长和依据。优先使用播放器的时间轴，缺失时读取同一播放器、同一曲目的可见计时控件，保留本曲已确认的时长。还可使用匹配的目录记录、缓存、本地 LRC 声明或稳定的跳转范围。范围上限可能只是缓冲边界。参考值不能单独开启跳转，切换会话和歌曲会重置时钟。
+
+单曲循环已知时长时本地计时可跨轮，播放器报告重新起播时校准。没有循环模式、复播通知或新进度时，无法区分停在结尾和同曲重播。真实客户端不同版本、最小化后的控件可见性和长时间后台播放仍需验证。[查看合成会话与窗口测试](verification.md)
+
 ## QQ 音乐
 
 - 「歌词 → 显示与校准」分开显示播放器和歌词来源，底部说明自动查找顺序或指定版本。未命中时展示匹配状态。标签和联网范围只影响文字，不会接管播放会话。[跨播放器示例](shots/player-and-lyrics.png)

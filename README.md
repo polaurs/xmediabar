@@ -15,6 +15,7 @@ Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交
 从托盘退出旧版，将便携包解压到独立目录，双击 **XMediaBar.exe**。右击胶囊或托盘图标选择模式、进入设置或恢复鼠标交互。打开设置按 Ctrl + F 搜索。默认不联网查词、不登录启动。
 
 - **播放与歌词**　「歌词 → 显示与校准」分别列出播放器和歌词来源。网易云播放时也可以从 QQ 音乐匹配歌词。要换播放会话，在「媒体源」选择播放器或自动跟随。要换文字提供方，在「歌词 → 匹配来源」拖动标签。[查看双来源示例](docs/shots/player-and-lyrics.png)
+- **网易云时长与单曲循环**　到「媒体源 → 选择来源」查看时长依据。播放器漏报时可使用同曲窗口、LRC 声明或已启用的匹配来源。单曲循环时，面板进度与歌词一起回到开头。参考时长不会开启跳转。[排查方法](docs/START.txt) · [时长来源示例](docs/shots/duration.png)
 - **QQ 音乐**　打开播放器的系统媒体传输控件（SMTC），切换歌曲。到「媒体源 → QQ 音乐」确认连接，再选「仅为 QQ 音乐 SMTC 联网」。同时运行多个播放器时，可点「固定 QQ 音乐 SMTC」。[查看设置页](docs/shots/qq-music.png)
 - **来源排序**　「歌词 → 匹配来源」里，单击标签启停，按住左右拖动改变顺序。按 Esc 或拖出标签栏取消。可选仅为 QQ 音乐 SMTC 联网、所有播放器或关闭。关闭时排序不会发请求。[拖动预览](docs/shots/lyric-drag.png)
 - **优先同平台歌词**　默认关闭。经常在网易云和 QQ 音乐之间切换时，可启用两个来源标签，选择「所有播放器」，再打开此选项。当前平台排在已启用的在线来源首位，找不到再按标签顺序查询。标签位置不变，数字显示实际顺序。[查看网易云优先示例](docs/shots/prefer-player.png)
@@ -32,7 +33,7 @@ Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交
 
 保持 `xtsc`、`xframe`、`xmediabar` 为同级目录。使用 PowerShell 7.2+、x64 XTS 编译器和配套 LLVM-MinGW 工具链、MSVC 2022 桌面 C++ 组件、含 C++/WinRT 的 Windows SDK，以及 [xts.json](xts.json) 指定的 XFrame 0.2.0-dev。需包含 Windows 叠加窗口模块的 `borrowedHwnd` 和 `frameBgra` 接口。使用独立编译器路径时可传 `-Compiler` 和 `-Toolchain`。
 
-xtsc v111.1 使用 [xts.lock](xts.lock) 校验本地依赖，通过 `xframe/window`、`xframe/graphics`、`xframe/win/overlay` 导入，按需链接 Windows 绘图实现。锁文件只记录路径和版本，复现开发版时请保留同一份框架源码。v108 仍可用下面的构建脚本，它根据公开导出表生成相对导入副本到 `build/legacy-xts`，不会改动源码或安装全局工具。直接用原始模块做类型检查需要支持本地包的编译器。
+xtsc v111.1 和 v112 使用 [xts.lock](xts.lock) 校验本地依赖，通过 `xframe/window`、`xframe/graphics`、`xframe/win/overlay` 导入，按需链接 Windows 绘图实现。锁文件只记录路径和版本，本版对应 [XFrame 0.2.0-dev](https://github.com/polaurs/XFrame/tree/09e71db6543fd655569283412326be2d7c675929)。v108 仍可用下面的构建脚本，它根据公开导出表生成相对导入副本到 `build/legacy-xts`，不会改动源码或安装全局工具。直接用原始模块做类型检查需要支持本地包的编译器。
 
 ```powershell
 ./build.ps1 build
@@ -45,11 +46,12 @@ xtsc v111.1 使用 [xts.lock](xts.lock) 校验本地依赖，通过 `xframe/wind
 本机同时有两代编译器时，可显式使用新版。
 
 ```powershell
-$cc = (Resolve-Path ../xtsc/dist/xtsc-windows-x64-v111-1/stage2/xtsc.exe).Path
+$cc = (Resolve-Path ../xtsc/dist/xtsc-windows-x64-v112/stage2/xtsc.exe).Path
+$legacy = (Resolve-Path ../xtsc/dist/xtsc-windows-x64-v108-r1/stage2/xtsc.exe).Path
 & $cc deps src/main.xts
-& $cc --check --locked src/main.xts
+& $cc --check --json --locked src/main.xts | ConvertFrom-Json | Select-Object success,diagnostics
 ./build.ps1 test -Compiler $cc
-./tests/compilers.ps1 -LegacyCompiler xtsc -PackageCompiler $cc
+./tests/compilers.ps1 -LegacyCompiler $legacy -PackageCompiler $cc
 ```
 
 `test` 使用自写的文字、图像、模拟接口和临时文件。`integration` 需要可交互 Windows 桌面，会短暂发布自建静音媒体会话。打包输出在 `dist`，包含 ZIP、当前用户 MSI、摘要和本地更新清单。不会安装应用或替换正在运行的副本。
@@ -73,7 +75,7 @@ Melos 整体按 [GPL-3.0-or-later](https://github.com/Yourkaikai/Melos/blob/4a56
 
 Copyright © 2027 polaurs。XMediaBar 自有代码与文档采用 [MIT + No Claude License 1.0](LICENSE)（`LicenseRef-MITNC-1.0`）。源码可见，使用与再分发受第 2 条限制。此许可与标准 MIT 有别，未获 OSI 开源认证。再分发时须保留版权、许可声明和第 2 条限制，完整条款以许可原文为准。
 
-- ZIP 便携包和 MSI 安装目录中的 `LICENSE.txt` 为本项目许可，`XTSC.txt` 保留 [xtsc 运行库的版权与许可声明](docs/licenses/XTSC.txt)。XFrame 为独立依赖，权利与许可由其项目另行规定。
+- ZIP 便携包和 MSI 安装目录中的 `LICENSE.txt` 覆盖本项目与 [XFrame 0.2.0-dev](https://github.com/polaurs/XFrame/blob/09e71db6543fd655569283412326be2d7c675929/LICENSE)，两份版权与许可声明相同。`XTSC.txt` 单独保留 [xtsc 运行库的版权与许可声明](docs/licenses/XTSC.txt)。
 - 播放器、在线服务、音乐、歌词和封面的权利归各自权利人。示例图片来自程序的静音演示，发行包未附带商业音乐或歌词。
 
 ## 更多预览

@@ -38,7 +38,7 @@ int App::boot() {
         }
         else if(arg==L"--background")background=true;
         else if(arg==L"--render-test" || arg==L"--render-all") {
-            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:69;
+            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:72;
         } else if(arg==L"--probe") {probeOnly=true;quiet=true;}
         else if(arg==L"--exercise") {demo=true;quiet=true;exercise=true;}
         else if(arg==L"--stress") {demo=true;quiet=true;stress=true;}

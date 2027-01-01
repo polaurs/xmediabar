@@ -151,7 +151,8 @@ void App::apply_choice(int index) {
     reload_lyrics(false);toast(L"已选择 "+lyric_label(item.key));
 }
 void App::reload_lyrics(bool force) {
-    lyricDuration=track.duration;
+    lyricDuration=track.reported_duration();
+    if(!demo)media.duration_hint(track,0);
     ++documentSerial;pluginDoc.reset();
     for(auto& v:views)v.follow();
     plainRow=0;
@@ -161,10 +162,14 @@ void App::reload_lyrics(bool force) {
     }
     LyricQuery q;
     q.track=track;q.track.picture.reset();
+    q.track.duration=lyricDuration;
     q.overrideFile=song.file;
     if(!demo) {
         q.library=prefs.index();
         q.match=prefs.match(identity);
+        if(catalog && catalog->doc.identity==identity && !q.match.empty()) {
+            for(auto const& item:catalog->choices)if(item.key==q.match){q.selection=item;break;}
+        }
         q.provider=lyric_setting();
         q.lx=prefs.get(L"lx")!=0;q.embedded=prefs.get(L"embedded")!=0;
         q.cache=persist && !quiet && !prefs.temporary && prefs.get(L"lyricCache")!=0 && !prefs.root.empty();
@@ -186,6 +191,7 @@ void App::update_media() {
             snapshot=std::move(state);
             bool changed=identity!=snapshot->track.identity() || track.source!=snapshot->track.source;
             bool repaint=changed || track.playing!=snapshot->track.playing || track.picture!=snapshot->track.picture ||
+                track.durationSource!=snapshot->track.durationSource ||
                 track.caps!=snapshot->track.caps || track.shuffle!=snapshot->track.shuffle ||
                 track.repeat!=snapshot->track.repeat || track.favorite!=snapshot->track.favorite ||
                 track.duration!=snapshot->track.duration || std::abs(track.time(now)-snapshot->track.time(now))>350 ||
@@ -197,7 +203,8 @@ void App::update_media() {
             on_track(changed);
             // QQ updates metadata and the timeline independently. Re-evaluate
             // an automatic match when a usable or corrected duration arrives.
-            if(!changed && track.duration>0 && !identity.empty() && qq_smtc(track.source,track.app) &&
+            if(!changed && track.reported_duration()>0 &&
+               !identity.empty() && qq_smtc(track.source,track.app) &&
                (!lyricDuration || std::abs(track.duration-lyricDuration)>5000) && song.file.empty() &&
                prefs.match(identity).empty() && lyric_enabled(track_provider(prefs.get(L"sourceOrder"),track),L'Q'))
                 reload_lyrics(true);
@@ -234,6 +241,7 @@ void App::update_media() {
             if(result->revision!=lastPurge){lastPurge=result->revision;toast(result->status);}
         } else if(result && result!=lyrics && result->doc.identity==identity) {
             lyrics=std::move(result);
+            if(!demo)media.duration_hint(track,lyrics->matchedDuration);
             if(!pluginDoc || lyrics->local){
                 ++documentSerial;plainRow=0;for(auto& v:views)v.follow();invalidate();
             }

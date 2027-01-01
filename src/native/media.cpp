@@ -66,9 +66,15 @@ static TimelineSample read_timeline(Session const& s) {
     const int64_t end=data.EndTime().count()/10000;
     const int64_t pos=data.Position().count()/10000;
     const auto stamp=data.LastUpdatedTime().time_since_epoch().count();
-    return {(pos>=start && pos-start<=INT_MAX)?int(pos-start):-1,
-            (end>start && end-start<=INT_MAX)?int(end-start):0,
-            winrt::clock::now().time_since_epoch().count()/10000-stamp/10000,stamp};
+    TimelineSample sample{(pos>=start && pos-start<=INT_MAX)?int(pos-start):-1,
+                          (end>start && end-start<=INT_MAX)?int(end-start):0,
+                          winrt::clock::now().time_since_epoch().count()/10000-stamp/10000,stamp};
+    if(!sample.duration && !start && sample.raw>=0)try {
+        const auto limit=data.MaxSeekTime().count()/10000;
+        if(!data.MinSeekTime().count() && limit>=1000 && limit<=24*60*60*1000 && limit>=sample.raw)
+            sample.seekLimit=int(limit);
+    } catch (...) { /* A missing seek range must not discard Position. */ }
+    return sample;
 }
 
 static bool send(Session const& s, Request const& r, Track const& t) {
@@ -114,6 +120,12 @@ struct MediaService::Worker {
     MediaState state;
     Players desktop;
     PlaybackClock clock;
+    wstring hintSource, hintIdentity;
+    int hintLength=0;
+    int duration_for(Track const& next) {
+        std::lock_guard lock(mutex);
+        return hintLength && hintSource==next.source && hintIdentity==next.identity()?hintLength:0;
+    }
     Tick readAt=0;
     Tick retryCoverAt=0;
     unsigned coverAttempts=0;
@@ -239,7 +251,7 @@ struct MediaService::Worker {
                 TimelineSample sample;
                 if(next.sampled && next.sampled<=now)
                     sample={next.position,next.duration,int64_t(now-next.sampled),int64_t(next.sampled)};
-                clock.apply(next,state.track,sample,nullptr,now);
+                clock.apply(next,state.track,sample,nullptr,now,duration_for(next));
             } else clock={};
             state.track=std::move(next);
             return;
@@ -294,6 +306,8 @@ struct MediaService::Worker {
         }
         TimelineSample sample;
         try { sample=read_timeline(s); } catch (...) {}
+        if(next.player!=L"网易云音乐" && !qq_smtc(next.source,next.app))sample.seekLimit=0;
+        sample.republished=!changed && (flags&8) && !next.title.empty();
         // Advertise only the current native range to the desktop observer.
         // Otherwise a retained duration could prevent a new clock read.
         next.duration=sample.duration;
@@ -310,7 +324,7 @@ struct MediaService::Worker {
                 observed=&*r;
             }
         } else desktop.observe({});
-        clock.apply(next,state.track,sample,observed,ticks());
+        clock.apply(next,state.track,sample,observed,ticks(),duration_for(next));
         state.track=std::move(next);
     }
 
@@ -395,6 +409,18 @@ void MediaService::configure(Options const& config) {
     worker->desktop.configure(config);
     { std::lock_guard lock(worker->mutex); worker->options=config; }
     worker->wake->signal(1);
+}
+void MediaService::duration_hint(Track const& track,int length) {
+    auto id=track.identity();
+    if(length && (id.empty() || (!track.source.starts_with(L"smtc/") && !track.source.starts_with(L"title/"))))return;
+    {
+        std::lock_guard lock(worker->mutex);
+        if(!length && !worker->hintLength)return;
+        if(worker->hintSource==track.source && worker->hintIdentity==id && worker->hintLength==length)return;
+        worker->hintSource=track.source;worker->hintIdentity=std::move(id);
+        worker->hintLength=length;
+    }
+    worker->wake->signal(4);
 }
 void MediaService::queue(Request r) {
     {

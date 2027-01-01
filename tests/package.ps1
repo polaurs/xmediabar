@@ -18,8 +18,15 @@ foreach ($file in $notices.GetEnumerator()) {
     }
 }
 $guide = Get-Content -LiteralPath docs/START.txt -Raw -Encoding utf8
-foreach ($credit in 'https://github.com/polaurs/xmediabar','https://github.com/Yourkaikai/Melos','MITNC-1.0','GPL-3.0-or-later') {
+foreach ($credit in 'https://github.com/polaurs/xmediabar','https://github.com/polaurs/XFrame','https://github.com/Yourkaikai/Melos','MITNC-1.0','GPL-3.0-or-later') {
     if (!$guide.Contains($credit)) { throw "Missing attribution in START.txt: $credit" }
+}
+# This release uses a single, identical notice for XMediaBar and XFrame.
+$frameRoot = (Get-Content -LiteralPath xts.json -Raw | ConvertFrom-Json).dependencies.xframe.path
+$frameLicense = Get-Content -LiteralPath (Join-Path $frameRoot 'LICENSE') -Raw
+$appLicense = Get-Content -LiteralPath LICENSE -Raw
+if ($frameLicense.Replace("`r`n","`n") -cne $appLicense.Replace("`r`n","`n")) {
+    throw 'The XFrame notice has changed. Include its separate license in both packages.'
 }
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $database = Invoke-MsiMethod $installer OpenDatabase @($msiPath,0)

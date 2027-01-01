@@ -174,11 +174,29 @@ bool match(Track const& t,wstring_view title,wstring_view artist,int length) {
     return who==credit || (min(who.size(),credit.size())>=2 &&
         (who.find(credit)!=wstring::npos || credit.find(who)!=wstring::npos));
 }
+// Matching words can tolerate an abbreviated credit. Borrowing a clock from
+// the catalog needs a stronger match and must not silently switch recordings.
+int recording_score(Track const& t,wstring_view title,wstring_view artist,wstring_view album) {
+    auto credits=[](wstring_view value) {
+        auto s=normalized(value);
+        for(auto& c:s)if(c==L'、' || c==L'&')c=L'/';
+        return s;
+    };
+    auto who=credits(t.artist);
+    auto name=normalized(t.title);
+    if(who.empty() || who!=credits(artist) || name.empty() || name!=normalized(title))return 0;
+    auto release=normalized(t.album);
+    if(release.empty() || album.empty())return 1;
+    return release==normalized(album)?2:0;
+}
 Raw from_lrc_json(Json const& obj, Track const& t) {
     if(!obj || !match(t,str(obj,L"trackName"),str(obj,L"artistName"),ms(number(obj,L"duration"))))return {};
     auto main=str(obj,L"syncedLyrics");
     if(main.empty())main=str(obj,L"plainLyrics");
-    return {main,{},{},L"LRCLIB"};
+    Raw result{main,{},{},L"LRCLIB"};
+    if(recording_score(t,str(obj,L"trackName"),str(obj,L"artistName"),str(obj,L"albumName")))
+        result.matchedDuration=ms(number(obj,L"duration"));
+    return result;
 }
 Raw lrclib(Track const& t,std::atomic<bool> const& cancel) {
     wstring args=L"track_name="+url_part(t.title)+L"&artist_name="+url_part(t.artist);
@@ -196,15 +214,19 @@ Raw lrclib(Track const& t,std::atomic<bool> const& cancel) {
     if(!resp || !List::TryParse(wide(resp.text()),list))return {};
     Raw best;
     int score=INT_MAX;
+    bool ambiguous=false;
     for(auto const& v:list) {
         if(v.ValueType()!=js::JsonValueType::Object)continue;
         auto obj=v.GetObject();
         auto item=from_lrc_json(obj,t);
         if(!item)continue;
-        int diff=std::abs(ms(number(obj,L"duration"))-t.duration);
+        int diff=t.duration?std::abs(ms(number(obj,L"duration"))-t.duration):
+            (2-recording_score(t,str(obj,L"trackName"),str(obj,L"artistName"),str(obj,L"albumName")))*60000;
         if(str(obj,L"syncedLyrics").empty())diff=min(diff,INT_MAX-30000)+30000;
-        if(diff<score){best=item;score=diff;}
+        if(diff<score){best=item;score=diff;ambiguous=false;}
+        else if(diff==score && std::abs(best.matchedDuration-item.matchedDuration)>1000)ambiguous=true;
     }
+    if(ambiguous)best.matchedDuration=0;
     return best;
 }
 Raw lookup_id(wstring_view key,std::atomic<bool> const& cancel) {
@@ -235,20 +257,27 @@ Raw cloud(Track const& t,std::atomic<bool> const& cancel) {
     if(t.artist.empty()) return {};
     auto resp=request(Endpoint::Netease,L"/api/search/get?type=1&limit=8&offset=0&s="+url_part(t.title+L" "+t.artist),{},1024*1024,&cancel);
     if(!resp)return {};
-    auto songs=array(object(parse_json(resp.text()),L"result"),L"songs");
-    if(!songs)return {};
-    for(auto const& s:songs) {
-        if(cancel)break;
-        auto song=s.GetObject();auto artists=array(song,L"artists");
-        if(!artists)continue;
-        wstring artist;
-        for(auto const& a:artists)artist+=str(a.GetObject(),L"name");
-        if(!match(t,str(song,L"name"),artist,ms(number(song,L"duration")/1000.)))continue;
-        double id=number(song,L"id");
-        if(id<1 || id>9e15 || std::floor(id)!=id)continue;
-        return lookup_id(L"N"+std::to_wstring(int64_t(id)),cancel);
+    const auto songs=parse_candidates(L'N',resp.text());
+    const LyricCandidate* best=nullptr;
+    int score=-1;
+    bool ambiguous=false;
+    for(auto const& song:songs) {
+        if(cancel)return {};
+        int rank=recording_score(t,song.title,song.artist,song.album);
+        if(!match(t,song.title,song.artist,song.length) &&
+           (!rank || (t.duration && song.length && std::abs(t.duration-song.length)>5500)))continue;
+        if(rank>score){
+            best=&song;score=rank;ambiguous=false;
+        } else if(rank==score) {
+            if(std::abs(song.length-best->length)>1000)ambiguous=true;
+            if(t.duration && song.length && (!best->length ||
+               std::abs(song.length-t.duration)<std::abs(best->length-t.duration)))best=&song;
+        }
     }
-    return {};
+    if(!best)return {};
+    auto result=lookup_id(best->key,cancel);
+    if(score>0 && !ambiguous)result.matchedDuration=best->length;
+    return result;
 }
 Raw lx_local(Track const& t,std::atomic<bool> const& cancel) {
     auto r=request(Endpoint::Lx,L"/lyric-all",{},1024*1024,&cancel);
@@ -272,7 +301,9 @@ Raw cached(fs::path const& file,int duration=0) {
     if(!j)return {};
     auto previous=number(j,L"duration");
     if(duration>0 && (previous<=0 || std::abs(previous-duration)>5000))return {};
-    return {str(j,L"main"),str(j,L"translation"),str(j,L"roman"),str(j,L"provider")+L" · 缓存"};
+    Raw result{str(j,L"main"),str(j,L"translation"),str(j,L"roman"),str(j,L"provider")+L" · 缓存"};
+    if(previous>0 && previous<=24*60*60*1000 && previous==std::floor(previous))result.matchedDuration=int(previous);
+    return result;
 }
 void cache_raw(fs::path const& file,Raw const& text,int duration=0) {
     Json doc;
@@ -310,8 +341,12 @@ LyricResult find_lyrics(LyricQuery const& q,std::atomic<bool> const& cancel) {
     if (id.empty()) return out;
     auto accept=[&](Raw const& item) {
         if(!item || cancel)return false;
-        auto doc=parse_lyrics(item.main,t.duration);
+        int length=item.matchedDuration>0 && item.matchedDuration<=24*60*60*1000?item.matchedDuration:0;
+        auto doc=parse_lyrics(item.main,t.duration?t.duration:length);
         if(doc.lines.empty())return false;
+        if(!length)length=doc.declaredDuration;
+        if(!length)length=out.matchedDuration;
+        out.matchedDuration=length && (!doc.timed || doc.lines.back().start<length)?length:0;
         if(!item.translation.empty())overlay(doc,parse_lyrics(item.translation,t.duration));
         if(!item.roman.empty())overlay(doc,parse_lyrics(item.roman,t.duration),true);
         doc.identity=id; doc.source=item.provider;
@@ -325,10 +360,20 @@ LyricResult find_lyrics(LyricQuery const& q,std::atomic<bool> const& cancel) {
     int provider=track_provider(q.provider,t);
     if(lyric_key(q.match) && lyric_enabled(provider,q.match[0])) {
         auto chosen=q.cacheDir/(id+L"-"+q.match+L".xlyric");
-        if(q.cache && !q.cacheDir.empty() && !q.force && accept(cached(chosen)))return out;
+        auto const& selected=q.selection;
+        auto accept_choice=[&](Raw& item){
+            if(selected && selected->key==q.match && selected->length>0 &&
+               recording_score(t,selected->title,selected->artist,selected->album))
+                item.matchedDuration=selected->length;
+            return accept(item);
+        };
+        if(q.cache && !q.cacheDir.empty() && !q.force) {
+            auto saved=cached(chosen);
+            if(accept_choice(saved))return out;
+        }
         auto item=q.match[0]==L'Q'?qq::fetch(q.match,cancel,out.status):lookup_id(q.match,cancel);
-        if(accept(item)) {
-            if(q.cache && !q.cacheDir.empty() && !cancel)cache_raw(chosen,item);
+        if(accept_choice(item)) {
+            if(q.cache && !q.cacheDir.empty() && !cancel)cache_raw(chosen,item,out.matchedDuration);
         } else if(out.status.empty())out.status=L"所选版本暂不可用，可重新选择或恢复自动";
         return out;
     }
@@ -352,9 +397,11 @@ LyricResult find_lyrics(LyricQuery const& q,std::atomic<bool> const& cancel) {
                 result=source==L'N'?cloud(alias,cancel):lrclib(alias,cancel);
             }
             if(accept(result)) {
-                if(q.cache && !cancel && !q.cacheDir.empty())cache_raw(file,result,t.duration);
+                if(q.cache && !cancel && !q.cacheDir.empty())cache_raw(file,result,t.duration?t.duration:out.matchedDuration);
                 return out;
             }
+            if(!result && !cancel && !out.matchedDuration && result.matchedDuration>0 &&
+               result.matchedDuration<=24*60*60*1000)out.matchedDuration=result.matchedDuration;
         } catch (...) { /* try the next enabled provider */ }
     }
     out.status=problem.empty()?L"未匹配到歌词，可选择本地文件":std::move(problem);

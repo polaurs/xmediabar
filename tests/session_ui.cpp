@@ -24,10 +24,10 @@ struct Fixture {
     int stage=0;
     Tick last=0, nextPulse=0;
     int before=0;
-    void stamp(int ms, int length=90000) {
+    void stamp(int ms, int length=90000, int limit=-1) {
         wm::SystemMediaTransportControlsTimelineProperties timeline;
         timeline.StartTime(0s);timeline.MinSeekTime(0s);
-        timeline.EndTime(std::chrono::milliseconds(length));timeline.MaxSeekTime(std::chrono::milliseconds(length));
+        timeline.EndTime(std::chrono::milliseconds(length));timeline.MaxSeekTime(std::chrono::milliseconds(limit<0?length:limit));
         timeline.Position(std::chrono::milliseconds(ms));
         session.UpdateTimelineProperties(timeline);
     }
@@ -71,6 +71,10 @@ Response request(Endpoint endpoint,wstring const& path,std::optional<string> bod
     if(!cancel || *cancel)return {};
     ++mockRequests;
     auto ok=[](string s)->Response{return {200,{s.begin(),s.end()}};};
+    if(endpoint==Endpoint::Netease && path.starts_with(L"/api/search/get?") && path.find(L"XMB%20Loop")!=path.npos)
+        return ok(R"({"result":{"songs":[{"id":501,"name":"XMB Loop","dt":6000,"ar":[{"name":"XMediaBar integration"}],"al":{"name":"Silent test"}}]}})");
+    if(endpoint==Endpoint::Netease && path.starts_with(L"/api/song/lyric?") && path.ends_with(L"&id=501"))
+        return ok(R"({"lrc":{"lyric":"[00:00.00]回到开头\n[00:02.00]第二段\n[00:04.00]播放尾段"}})");
     if(endpoint==Endpoint::Netease && path.starts_with(L"/api/search/get?") && path.find(L"XMB%20Panel")!=path.npos)
         return ok(R"({"result":{"songs":[{"id":401,"name":"XMB Panel","duration":90000,"artists":[{"name":"XMediaBar integration"}]}]}})");
     if(endpoint==Endpoint::Netease && path.starts_with(L"/api/song/lyric?") && path.ends_with(L"&id=401"))
@@ -136,6 +140,8 @@ void publish_test_step(App& app) {
     auto snap=app.snapshot;
     auto fail=[&](PCSTR why) {
         std::fprintf(stderr,"Session UI stage %d failed (%s), hr=%08X\n",t.stage,why,snap?unsigned(snap->error):0u);
+        std::fprintf(stderr,"Fixture time %d/%d row=%d repeat=%d playing=%d calls=%d\n",
+            app.position,app.get(L"duration"),app.row,app.track.repeat,int(app.track.playing),mockRequests.load());
         app.exitCode=90+t.stage;app.run=false;
     };
     if(ticks()-t.last>8000){fail("timeout");return;}
@@ -245,6 +251,50 @@ void publish_test_step(App& app) {
         }else if(t.stage==21 && app.position==11000 && app.text(L"line")==L"同平台测试"){
             if(mockRequests!=11){fail("time recovery caused another lookup");return;}
             std::puts("Own SMTC clock passed: repeated stamps, missing range, timed lines, pause, corrected duration and rewind.");
+            app.prefs.set(L"sourceOrder",4);
+            s.AutoRepeatMode(wm::MediaPlaybackAutoRepeatMode::Track);
+            t.stamp(0,0);t.publish(L"XMB Loop");advance();
+        }else if(t.stage==22 && app.track.title==L"XMB Loop" && app.lyrics && app.get(L"duration")){
+            if(app.get(L"duration")!=6000 || app.text(L"total")!=L"0:06" ||
+               app.text(L"capability").find(L"参考时长 0:06")==wstring::npos ||
+               (app.track.caps&Seek) || app.text(L"line")!=L"回到开头" || mockRequests!=13){
+                fail("missing duration on first play");return;
+            }
+            if(app.track.repeat!=1)return;
+            s.PlaybackStatus(Status::Playing);t.stamp(0,0);advance();
+        }else if(t.stage==23 && app.track.playing){
+            if(ticks()>=t.nextPulse){t.stamp(0,0);t.nextPulse=ticks()+150;}
+            if(app.position>=4200 && app.text(L"line")==L"播放尾段")advance();
+        }else if(t.stage==24){
+            if(app.position>=200 && app.position<1600 && app.text(L"line")==L"回到开头"){
+                if(mockRequests!=13 || (app.track.caps&Seek)){fail("loop reloaded or enabled seek");return;}
+                t.stamp(2300,8000);advance();
+            }
+        }else if(t.stage==25 && app.get(L"duration")==8000 && app.text(L"line")==L"第二段"){
+            t.stamp(7650,8000);advance();
+        }else if(t.stage==26 && app.position>=7600 && app.text(L"line")==L"播放尾段"){
+            t.stamp(0,0);advance();
+        }else if(t.stage==27 && app.position<1600 && app.text(L"line")==L"回到开头"){
+            if(mockRequests!=13 || app.text(L"total")!=L"0:08" ||
+               app.text(L"capability").find(L"播放器时长 0:08")==wstring::npos){fail("native correction lost across repeat");return;}
+            std::puts("Own CloudMusic fixture passed: missing end from launch, catalog, repeated zero, two wraps, real duration, no refetch.");
+            app.set(L"sourceOrder",0);
+            s.PlaybackStatus(Status::Paused);
+            t.stamp(0,0,64000);t.publish(L"XMB Range");advance();
+        }else if(t.stage==28 && app.track.title==L"XMB Range" && app.lyrics && app.track.duration){
+            if(mockRequests!=13 || (app.track.caps&Seek) || app.text(L"total")!=L"1:04" ||
+               app.text(L"capability").find(L"进度范围估计 1:04")==wstring::npos){fail("seek limit only");return;}
+            if(!write_atomic(fs::path(app.prefs.folders.at(0))/L"XMB Length.lrc",utf8(
+                L"[length:02:03.45]\n[00:00.00]本地时长\n[00:12.00]下一段\n"))) {fail("local file");return;}
+            t.stamp(0,0);t.publish(L"XMB Length");advance();
+        }else if(t.stage==29 && app.track.title==L"XMB Length" && app.document() && app.track.duration){
+            if(mockRequests!=13 || (app.track.caps&Seek) || app.track.duration!=123450 ||
+               app.text(L"line")!=L"本地时长" || app.text(L"total")!=L"2:03") {fail("local length");return;}
+            t.publish(L"XMB Unknown");advance();
+        }else if(t.stage==30 && app.track.title==L"XMB Unknown" && app.lyrics){
+            if(mockRequests!=13 || app.track.duration || app.text(L"total")!=L"--:--" ||
+               app.text(L"capability").find(L"等待时长")==wstring::npos){fail("duration crossed tracks");return;}
+            std::puts("Offline CloudMusic fixture passed: stable seek limit, LRC length, next track unknown, no network or seek.");
             app.run=false;
         }
         return;

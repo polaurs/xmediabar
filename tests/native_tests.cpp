@@ -72,6 +72,7 @@ static bool clock_tests() {
     desk.sampled=342900;desk.position=11000;
     tick(343000,{},true,1.,&desk);
     CHECK(track.duration==80000 && (track.caps&Seek) && track.position==11000);
+    CHECK(track.durationSource==DurationSource::Desktop && track.reported_duration()==80000);
     desk.sampled=344000;
     tick(344000,{},true,1.,&desk);
     CHECK(track.position==12000);
@@ -89,6 +90,104 @@ static bool clock_tests() {
     CHECK(track.position==2000 && track.duration==91000 && (track.caps&Seek));
     tick(355000,{15000,91000,0,46});
     CHECK(track.position==15000);
+    // CloudMusic may report the same raw time throughout multiple plays,
+    // or publish a temporary all-zero range as it restarts the same song.
+    clock={};track={};
+    auto cycle=[&](Tick now, TimelineSample sample, int mode=1, bool playing=true, double rate=1.,int hint=0){
+        Track next;next.source=L"smtc/cloudmusic";next.player=L"网易云音乐";
+        next.title=L"Loop fixture";next.artist=L"Studio";next.playing=playing;
+        next.repeat=mode;next.rate=rate;next.caps=Toggle|Seek;
+        clock.apply(next,track,sample,nullptr,now,hint);
+        track=std::move(next);
+    };
+    cycle(1000,{59000,60000,0,1});
+    CHECK(track.time(2350)==350 && track.time(122350)==350);
+    cycle(2350,{59000,60000,0,2});
+    CHECK(track.position==350);
+    cycle(2450,{0,0,0,3});
+    CHECK(track.position<600 && track.duration==60000 && !(track.caps&Seek));
+    cycle(2900,{0,0,0,4});
+    CHECK(track.position>=450 && track.position<1000);
+    cycle(3500,{1200,60000,0,5},1,false);
+    CHECK(track.position==1200 && track.time(80500)==1200);
+    cycle(80500,{1200,60000,0,6},1,true,1.5);
+    CHECK(track.time(120500)==1200);
+    cycle(120500,{1200,60000,0,7},1,true,1.5);
+    CHECK(track.position==1200);
+    cycle(121000,{59800,60000,0,8});
+    cycle(121130,{0,0,0,9});
+    CHECK(track.position==0 && track.duration==60000 && track.time(121300)==170);
+    cycle(121400,{0,0,0,10});
+    CHECK(track.position==270);
+    cycle(122000,{53000,60000,0,11},2);
+    CHECK(track.time(135000)==60000);
+    cycle(135000,{0,0,0,12},2);
+    CHECK(track.position==0 && track.time(135150)==150);
+    clock={};
+    cycle(140000,{41000,0,0,21});
+    cycle(140800,{0,0,0,22});
+    CHECK(!track.duration && !track.position && track.time(141000)==200);
+    cycle(141100,{0,0,0,23});
+    CHECK(track.position==300);
+    // An end-time correction may cross the old estimate between two polls.
+    clock={};
+    cycle(150000,{59000,0,0,1},1,true,1.,60000);
+    CHECK(track.duration==60000 && track.durationSource==DurationSource::Metadata && !(track.caps&Seek));
+    CHECK(!track.reported_duration());
+    cycle(151200,{59000,62000,0,2},1,true,1.,60000);
+    CHECK(track.position==60200 && track.duration==62000 && track.durationSource==DurationSource::Player);
+    cycle(151600,{59000,0,0,3},1,true,1.,60000);
+    CHECK(track.position==60600 && track.duration==62000 && !(track.caps&Seek));
+    // Sustained, timestamped empty ranges do not signal an early restart.
+    cycle(151750,{0,0,0,4});
+    cycle(152400,{0,0,0,5});
+    CHECK(track.position==61400);
+    cycle(153250,{0,0,0,6});
+    CHECK(track.position==250 && track.time(153500)==500);
+    // A same-song publication can be the only replay signal, with a frozen
+    // non-zero position and no usable repeat mode.
+    clock={};
+    cycle(160000,{51000,60000,0,1},0);
+    cycle(161000,{51000,60000,0,1,0,true},0);
+    CHECK(track.position==52000);
+    cycle(169100,{51000,60000,0,1,0,true},0);
+    CHECK(!track.position && track.time(169200)==100);
+    cycle(169350,{51000,60000,0,1},0);
+    CHECK(track.position==250);
+    // A moving buffer boundary must not supply a clock or seek permission.
+    clock={};
+    cycle(180000,{13000,0,0,10,20000});
+    cycle(180500,{13000,0,0,11,25000});
+    CHECK(!track.duration && !(track.caps&Seek));
+    cycle(181000,{13000,0,0,12,72000});
+    CHECK(!track.duration);
+    cycle(181650,{13000,0,0,13,72000});
+    CHECK(track.duration==72000 && track.durationSource==DurationSource::SeekLimit && !(track.caps&Seek));
+    cycle(181850,{0,0,0,14});
+    CHECK(track.duration==72000 && track.position==14850 && !(track.caps&Seek));
+    cycle(182000,{13000,0,0,14,72000},1,true,1.,78000);
+    CHECK(track.duration==78000 && track.durationSource==DurationSource::Metadata && !(track.caps&Seek));
+    cycle(182500,{13000,0,0,15,72000},1,true,1.,0);
+    CHECK(track.duration==72000 && track.position==15500);
+    cycle(183000,{13000,79500,0,16,72000},1,true,1.,78000);
+    CHECK(track.duration==79500 && track.durationSource==DurationSource::Player && (track.caps&Seek));
+    clock={};
+    cycle(190000,{13000,0,0,17,12000},1,true,1.,12000);
+    cycle(191000,{13000,0,0,18,12000},1,true,1.,12000);
+    CHECK(!track.duration && track.position==14000);
+    cycle(192000,{13000,0,0,19,0},1,true,1.,60000);
+    cycle(193000,{13000,0,0,20,0},1,true,1.,0);
+    CHECK(!track.duration && !(track.caps&Seek)); // provider disabled
+    cycle(194000,{13000,0,0,21,20000});
+    cycle(195000,{13000,0,0,22,20000});
+    CHECK(track.duration==20000 && !(track.caps&Seek));
+    cycle(196000,{20100,0,0,23});
+    CHECK(!track.duration && track.position==20100); // player moved beyond an estimated limit
+    cycle(197000,{21000,0,0,24,76000});
+    cycle(198000,{21000,0,0,25,76000});
+    CHECK(track.duration==76000);
+    tick(199000,{0,0,0,26},true,1.,nullptr,L"Next recording",L"smtc/cloudmusic");
+    CHECK(!track.duration && !track.position);
     return true;
 }
 static bool transport_tests() {

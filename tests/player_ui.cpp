@@ -9,11 +9,24 @@ namespace {
 std::atomic<bool> done=false;
 std::atomic<int> nextCount=0;
 HWND heart=nullptr,extra=nullptr,timeline=nullptr;
-constexpr UINT addDuplicate=WM_APP+9,changeTitle=WM_APP+10;
+constexpr UINT addDuplicate=WM_APP+9,changeTitle=WM_APP+10,splitClock=WM_APP+11;
 LRESULT CALLBACK test_proc(HWND window,UINT message,WPARAM wp,LPARAM lp) {
     if(message==WM_COMMAND && LOWORD(wp)==11 && HIWORD(wp)==BN_CLICKED){++nextCount;return 0;}
     if(message==addDuplicate){ShowWindow(extra,SW_SHOWNOACTIVATE);return 0;}
     if(message==changeTitle){SetWindowTextW(window,L"Next test - Studio");return 0;}
+    if(message==splitClock){
+        ShowWindow(GetDlgItem(window,15),SW_HIDE);
+        for(int id:{19,20,21})ShowWindow(GetDlgItem(window,id),SW_SHOWNOACTIVATE);
+        SetDlgItemTextW(window,20,wp==1?L"−2:35":wp==2?L"7:30":L"3:00");
+        ShowWindow(GetDlgItem(window,22),wp==3?SW_SHOWNOACTIVATE:SW_HIDE);
+        EnableWindow(timeline,wp!=4);
+        SetDlgItemTextW(window,18,wp==5?L"Volume":L"Seek");
+        if(wp==6)for(int i=0;i<90;++i)
+            CreateWindowExW(0,L"STATIC",L"1:45",WS_CHILD|WS_VISIBLE,365,40,60,22,
+                window,nullptr,GetModuleHandleW(nullptr),nullptr);
+        SendMessageW(timeline,TBM_SETPOS,TRUE,14);
+        return 0;
+    }
     return DefWindowProcW(window,message,wp,lp);
 }
 template<class P>bool wait_for(P predicate) {
@@ -44,6 +57,20 @@ int test(HWND h) {
     CHECK(change(Control::Shuffle,1) && wait_for([&]{return inspect_window(w,track) && track.shuffle;}));
     CHECK((track.caps&Seek)!=0 && change(Control::Seek,90000));
     CHECK(wait_for([]{return SendMessageW(timeline,TBM_GETPOS,0,0)==50;}));
+    auto readSplit=[&](int mode){
+        SendMessageW(h,splitClock,mode,0);
+        track.position=track.duration=0;track.sampled=0;
+        return inspect_window(w,track);
+    };
+    CHECK(readSplit(0) && track.position==25000 && track.duration==180000 && (track.caps&Seek));
+    CHECK(readSplit(1) && track.position==25000 && track.duration==180000);
+    CHECK(readSplit(2) && !track.duration && !(track.caps&Seek)); // mismatched progress fraction
+    CHECK(readSplit(3) && !track.duration && !(track.caps&Seek)); // two plausible end labels
+    CHECK(readSplit(4) && track.duration==180000 && !(track.caps&Seek) && !change(Control::Seek,50000));
+    CHECK(readSplit(5) && !track.duration && !(track.caps&Seek));
+    CHECK(readSplit(0) && track.duration==180000);
+    CHECK(readSplit(6) && track.position==25000 && track.duration==180000); // long playlist
+    CHECK(readSplit(3) && !track.duration && !(track.caps&Seek));
     SendMessageW(h,addDuplicate,0,0);
     CHECK(inspect_window(w,track) && !(track.caps&Next) && !change(Control::Next,0));
     SendMessageW(h,changeTitle,0,0);
@@ -76,6 +103,14 @@ int wmain(int argc,wchar_t** argv) {
     // static control in the dialog's tab order, not from its window text.
     add(L"STATIC",L"Seek",18,196);
     timeline=add(TRACKBAR_CLASSW,L"",16,225,TBS_HORZ|WS_TABSTOP);
+    MoveWindow(timeline,100,225,250,29,FALSE);
+    auto label=[&](int id,int x,int y,PCWSTR text){
+        MoveWindow(add(L"STATIC",text,id,y,0,false),x,y,68,29,FALSE);
+    };
+    label(19,22,225,L"0:25");
+    label(20,360,225,L"3:00");
+    label(21,360,133,L"4:15"); // another row, e.g. a playlist item
+    label(22,408,225,L"3:01");
     SendMessageW(timeline,TBM_SETRANGE,FALSE,MAKELPARAM(0,100));
     SendMessageW(timeline,TBM_SETPOS,FALSE,14);
     extra=add(L"BUTTON",L"Next",17,255,0,false);

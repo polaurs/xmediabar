@@ -10,6 +10,7 @@ using namespace mb;
 static int n=0;
 static vector<Endpoint> calls;
 static bool limited=false;
+static string cloudHits,libraryHits;
 namespace mb {
 std::optional<Track> parse_lx(string const&){return {};}
 Response request(Endpoint dest,wstring const& path,std::optional<string> body,size_t,const std::atomic<bool>* cancel) {
@@ -17,6 +18,8 @@ Response request(Endpoint dest,wstring const& path,std::optional<string> body,si
     calls.push_back(dest);
     if(limited)return {429,{},15};
     auto data=[](string value)->Response{return {200,{value.begin(),value.end()}};};
+    if(dest==Endpoint::Netease && path.starts_with(L"/api/search/get?") && !cloudHits.empty())return data(cloudHits);
+    if(dest==Endpoint::Lrclib && path.starts_with(L"/api/search?") && !libraryHits.empty())return data(libraryHits);
     if(dest==Endpoint::Lrclib && path==L"/api/v2/search?track_name=Panel%20test&artist_name=Example")
         return data(R"([{"id":10,"trackName":"Panel test 2","artistName":"Example","duration":305},
         {"id":11,"trackName":"Panel test","artistName":"Example","albumName":"X","duration":31.5,"hasSyncedLyrics":true},
@@ -85,6 +88,63 @@ int main() {
     second.select_match(hex_id(L"69"),{});CHECK(second.matches.size()==63 && second.match(hex_id(L"69")).empty());
     auto config=decode_text(read_file(root/L"settings.json"));
     CHECK(config.find(L"Example")==wstring::npos && config.find(L"Panel test")==wstring::npos);
+    // Use previously enabled catalog responses to supplement a missing
+    // EndTime. An approximate text match is not enough to time a recording.
+    LyricQuery time;
+    time.track.title=L"Panel test";time.track.artist=L"Example / Studio";
+    time.track.source=L"smtc/cloudmusic.exe";time.track.player=L"网易云音乐";
+    time.track.app=L"cloudmusic.exe";time.track.album=L"X";
+    time.cacheDir=root/L"clock";time.force=true;
+    calls.clear();
+    CHECK(!find_lyrics(time,cancel).matchedDuration && calls.empty());
+    time.provider=4;
+    auto match=find_lyrics(time,cancel);
+    CHECK(match.matchedDuration==31500 && match.doc.lines.at(0).end==31500 && calls.size()==2);
+    time.force=false;calls.clear();
+    CHECK(find_lyrics(time,cancel).matchedDuration==31500 && calls.empty());
+    time.match=L"N12";time.selection=choices[2];time.force=true;
+    CHECK(find_lyrics(time,cancel).matchedDuration==31500 && calls.size()==1);
+    time.force=false;time.selection.reset();calls.clear();
+    CHECK(find_lyrics(time,cancel).matchedDuration==31500 && calls.empty());
+    time.force=true;time.selection=choices[0];
+    CHECK(!find_lyrics(time,cancel).matchedDuration);
+    time.selection.reset();time.match.clear();calls.clear();
+    time.provider=0;
+    CHECK(!find_lyrics(time,cancel).matchedDuration && calls.empty());
+    time.cache=false;time.provider=4;
+    time.track.album=L"Other";
+    match=find_lyrics(time,cancel);
+    CHECK(!match.matchedDuration && !match.doc.lines.empty());
+    time.track.album=L"X";time.track.artist=L"Example";
+    CHECK(!find_lyrics(time,cancel).matchedDuration);
+    cloudHits=R"({"result":{"songs":[
+        {"id":22,"name":"Panel test","duration":83000,"ar":[{"name":"Example"}],"al":{"name":"Live"}},
+        {"id":12,"name":"Panel test","duration":0,"dt":32140,"ar":[{"name":"Example"}],"al":{"name":"X"}}]}})";
+    match=find_lyrics(time,cancel);
+    CHECK(match.matchedDuration==32140 && !match.doc.lines.empty());
+    time.track.album.clear();
+    CHECK(!find_lyrics(time,cancel).matchedDuration); // same credits, ambiguous recording
+    time.track.album=L"Live";calls.clear();
+    match=find_lyrics(time,cancel);
+    CHECK(match.matchedDuration==83000 && match.doc.lines.empty() && calls.size()==2);
+    time.track.album=L"X";time.track.duration=170000;calls.clear();
+    CHECK(!find_lyrics(time,cancel).matchedDuration && calls.size()==1);
+    time.track.duration=0;time.provider=3;
+    libraryHits=R"([{"trackName":"Panel test","artistName":"Example","albumName":"X","duration":35.75,"syncedLyrics":"[00:02.0]Display"}])";
+    CHECK(find_lyrics(time,cancel).matchedDuration==35750);
+    libraryHits=R"([{"trackName":"Panel test","artistName":"Example","duration":35,"syncedLyrics":"[00:02]Display"},
+        {"trackName":"Panel test","artistName":"Example","duration":77,"syncedLyrics":"[00:02]Other"}])";
+    CHECK(!find_lyrics(time,cancel).matchedDuration);
+    libraryHits=R"([{"trackName":"Panel test","artistName":"Example","duration":35,"syncedLyrics":"[00:36]Out of range"}])";
+    CHECK(!find_lyrics(time,cancel).matchedDuration);
+    time.overrideFile=root/L"Clock.lrc";calls.clear();
+    CHECK(write_atomic(time.overrideFile,"[length:01:03.50]\n[00:00.00]Start\n[00:45.00]End"));
+    match=find_lyrics(time,cancel);
+    CHECK(match.matchedDuration==63500 && match.doc.lines.back().end==63500 && calls.empty());
+    CHECK(write_atomic(time.overrideFile,"[length:00:10]\n[00:30.00]Mismatch"));
+    CHECK(!find_lyrics(time,cancel).matchedDuration && calls.empty());
+    CHECK(write_atomic(time.overrideFile,"[00:12]No length\n[00:30]Last instruction"));
+    CHECK(!find_lyrics(time,cancel).matchedDuration && calls.empty());
     std::printf("Offline lyric candidates, selection and cache: %d assertions passed\n",n);
     return 0;
 }
