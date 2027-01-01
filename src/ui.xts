@@ -138,7 +138,7 @@ export fn art(p: Ui, x: f32, y: f32, size: f32, r: f32, angle: f32): void {
     g.image(p.c, 0, x, y, size, size, r, angle, 1);
   } else {
     g.gradient(p.c, x, y, size, size, r, mix(p.base, p.tone, 0.49), mix(p.base, p.tone, 0.1), 1, false);
-    glyph(p, icon.note(), x + size / 2, y + size / 2, size * 0.4, p.ink, 0.8);
+    glyph(p, icon.note, x + size / 2, y + size / 2, size * 0.4, p.ink, 0.8);
   }
   g.rect(p.c, x + 0.5, y + 0.5, size - 1, size - 1, r, 1, p.ink, 0.13);
 }

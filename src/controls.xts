@@ -4,33 +4,33 @@ import * as b from "./host";
 import * as icon from "./icons";
 
 export fn playIcon(): string {
-  if (b.flag("playing")) { return icon.pause(); }
-  return icon.play();
+  if (b.flag("playing")) { return icon.pause; }
+  return icon.play;
 }
 export fn speakerIcon(): string {
-  if (b.flag("muted") || b.get("volume") == 0) { return icon.mute(); }
-  return icon.volume();
+  if (b.flag("muted") || b.get("volume") == 0) { return icon.mute; }
+  return icon.volume;
 }
 export fn heart(p: u.Ui, x: f32, y: f32): void {
   if (!b.flag("heart")) {
-    u.button(p, "heart", 0, icon.heart(), x, y, 20, 34, false, b.flag("hasTrack"));
+    u.button(p, "heart", 0, icon.heart, x, y, 20, 34, false, b.flag("hasTrack"));
     return;
   }
   if (u.hit(p, "heart", 0, x - 17, y - 17, 34, 34)) {
     g.oval(p.c, x, y, 17, 17, 0, p.ink, 0.12);
   }
-  u.glyph(p, icon.heartFill(), x, y, 20, g.rgb(251, 111, 128), 1);
+  u.glyph(p, icon.heartFill, x, y, 20, g.rgb(251, 111, 128), 1);
 }
 export fn small(p: u.Ui, x: f32, y: f32, gap: f32): void {
-  u.button(p, "prev", 0, icon.previous(), x - gap, y, 14, gap - 2, false, u.supports(2));
+  u.button(p, "prev", 0, icon.previous, x - gap, y, 14, gap - 2, false, u.supports(2));
   u.button(p, "toggle", 0, playIcon(), x, y, 16, gap, true, u.supports(1));
-  u.button(p, "next", 0, icon.next(), x + gap, y, 14, gap - 2, false, u.supports(4));
+  u.button(p, "next", 0, icon.next, x + gap, y, 14, gap - 2, false, u.supports(4));
 }
 
 export fn transport(p: u.Ui, x: f32, y: f32, gap: f32, size: f32): void {
   const repeat = b.get("repeat");
-  u.button(p, "shuffle", 0, icon.shuffle(), x - gap * 2, y, 19, 36, b.flag("shuffle"), u.supports(32));
-  u.button(p, "prev", 0, icon.previous(), x - gap, y, 23, 42, false, u.supports(2));
+  u.button(p, "shuffle", 0, icon.shuffle, x - gap * 2, y, 19, 36, b.flag("shuffle"), u.supports(32));
+  u.button(p, "prev", 0, icon.previous, x - gap, y, 23, 42, false, u.supports(2));
   const r = size / 2;
   let active: f32 = 0.32;
   let ink = p.ink;
@@ -42,8 +42,8 @@ export fn transport(p: u.Ui, x: f32, y: f32, gap: f32, size: f32): void {
   let cx = x;
   if (!b.flag("playing")) { cx = cx + 2; }
   u.glyph(p, playIcon(), cx, y, size * 0.41, p.base, 1);
-  u.button(p, "next", 0, icon.next(), x + gap, y, 23, 42, false, u.supports(4));
-  u.button(p, "repeat", 0, icon.loop(), x + gap * 2, y, 19, 36, repeat != 0, u.supports(16));
+  u.button(p, "next", 0, icon.next, x + gap, y, 23, 42, false, u.supports(4));
+  u.button(p, "repeat", 0, icon.loop, x + gap * 2, y, 19, 36, repeat != 0, u.supports(16));
   if (repeat == 1) {
     g.oval(p.c, x + gap * 2 + 7, y + 7, 6, 6, 0, p.accent, 1);
     u.label(p, "1", x + gap * 2 + 1, y, 12, 14, 9, 13, p.base, 1);
@@ -67,9 +67,18 @@ export fn progress(p: u.Ui, x: f32, y: f32, w: f32, marks: boolean): void {
   }
 }
 
+// Keep the formatted text local to the draw call. A missing output device
+// uses the placeholder chosen by each view.
+export fn volumeLabel(p: u.Ui, missing: string, x: f32, y: f32, w: f32, h: f32,
+    size: f32, style: u32, color: u32, alpha: f32): void {
+  const level = b.get("volume");
+  if (level < 0) { u.label(p, missing, x, y, w, h, size, style, color, alpha); }
+  else { u.label(p, level.toString() + "%", x, y, w, h, size, style, color, alpha); }
+}
+
 export fn volume(p: u.Ui, x: f32, y: f32, length: f32, value: i32, index: i32, muted: boolean): void {
-  let symbol = icon.volume();
-  if (muted || value == 0) { symbol = icon.mute(); }
+  let symbol = icon.volume;
+  if (muted || value == 0) { symbol = icon.mute; }
   if (index < 0 && value < 0) {
     u.button(p, "settings", 3, symbol, x, y, 16, 26, false, true);
     u.label(p, "音量合成器", x + 20, y - 12, length + 6, 24, 12, 0, p.ink, 0.64);

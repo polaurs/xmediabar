@@ -9,16 +9,18 @@ declare fn nativeAttach(index: i32, window: usize): boolean from "xmb_attach";
 declare fn nativeStart(): boolean from "xmb_start";
 declare fn nativeStep(delay: i32): boolean from "xmb_step";
 declare fn nativeFinish(): i32 from "xmb_finish";
-declare fn nativeGet(key: string, index: i32): i32 from "xmb_get";
-declare fn nativeMatches(title: string, detail: string, keywords: string): boolean from "xmb_matches";
-declare fn nativeReal(key: string, index: i32): f32 from "xmb_scalar";
-declare fn nativeText(key: string, index: i32, out: Ptr<string>): void from "xmb_text";
-declare fn nativeSet(key: string, value: i32): void from "xmb_set";
+// Native handlers consume these inputs synchronously. Queued hits copy their keys.
+// nativeText returns a separate host-owned view through its output parameter.
+declare fn nativeGet(borrow key: string, index: i32): i32 from "xmb_get";
+declare fn nativeMatches(borrow title: string, borrow detail: string, borrow keywords: string): boolean from "xmb_matches";
+declare fn nativeReal(borrow key: string, index: i32): f32 from "xmb_scalar";
+declare fn nativeText(borrow key: string, index: i32, out: Ptr<string>): void from "xmb_text";
+declare fn nativeSet(borrow key: string, value: i32): void from "xmb_set";
 declare fn nativeNext(): boolean from "xmb_next";
-declare fn nativeCommand(key: string, value: i32, view: i32): void from "xmb_command";
+declare fn nativeCommand(borrow key: string, value: i32, view: i32): void from "xmb_command";
 declare fn nativeBegin(view: i32): boolean from "xmb_begin";
-declare fn nativeHit(view: i32, x: f32, y: f32, w: f32, h: f32, key: string, value: i32): void from "xmb_hit";
-declare fn nativeHover(view: i32, key: string, value: i32): boolean from "xmb_hover";
+declare fn nativeHit(view: i32, x: f32, y: f32, w: f32, h: f32, borrow key: string, value: i32): void from "xmb_hit";
+declare fn nativeHover(view: i32, borrow key: string, value: i32): boolean from "xmb_hover";
 declare fn nativePicture(w: Ptr<u32>, h: Ptr<u32>, serial: Ptr<usize>): Ptr<u8> from "xmb_picture";
 declare fn nativeBackground(w: Ptr<u32>, h: Ptr<u32>, serial: Ptr<usize>): Ptr<u8> from "xmb_background";
 declare fn nativePresent(view: i32, success: boolean): void from "xmb_present";

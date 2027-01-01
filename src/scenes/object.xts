@@ -116,27 +116,28 @@ export fn vinyl(s: f.Field): void {
   f.disk(s, x, y, 0.02, 0, g.rgb(15, 15, 18), 1);
 }
 
+type Point = { x: f32; y: f32; };
+
 export fn dew(s: f.Field): void {
   const color = g.rgb(156, 231, 216);
   f.base(s, g.rgb(16, 65, 61), g.rgb(8, 20, 35));
   f.glow(s, 0.32, 0.45, 0.52, 0.67, color, 0.32);
-  const stop = f.count(s, 70);
-  let xs: Array<f32, 70>;
-  let ys: Array<f32, 70>;
+  let points: Array<Point, 70>;
+  const stop = f.count(s, points.length as i32);
   for (let i: i32 = 0; i < stop; i++) {
     const idx = i as usize;
     const x = f.seed(i) + 0.071 * math.sin(0.19 * s.t + (i as f32) * 0.73);
     const y = f.seed(i + 27) + 0.09 * math.cos(0.22 * s.t + (i as f32) * 0.17);
-    xs[idx] = x;
-    ys[idx] = y;
+    points[idx] = { x, y };
     f.disk(s, x, y, 0.0056, 0, color, 0.83);
     f.glow(s, x, y, 0.021, 0.032, color, 0.54);
     for (let j: usize = 0; j < idx; j++) {
-      const dx = xs[j] - x;
-      const dy = ys[j] - y;
+      const point = points[j];
+      const dx = point.x - x;
+      const dy = point.y - y;
       const ds = dx * dx + dy * dy;
       if (ds < 0.057) {
-        f.beam(s, x, y, xs[j], ys[j], 0.98, color, 0.63 - ds * 11);
+        f.beam(s, x, y, point.x, point.y, 0.98, color, 0.63 - ds * 11);
       }
     }
   }

@@ -6,66 +6,64 @@ import * as icon from "../icons";
 
 type Entry = { title: string; detail: string; words: string; page: i32; tab: i32; };
 
-fn item(title: string, detail: string, words: string, page: i32, tab: i32): Entry {
-  return { title, detail, words, page, tab };
-}
-fn entry(id: i32): Entry {
-  if (id == 0) { return item("检查遮挡", "检查胶囊能否接收鼠标点击", "点不动 点击不了 遮住 没反应 鼠标 穿透", 0, 0); }
-  if (id == 1) { return item("调整胶囊宽度和位置", "固定宽度、自动避让、任务栏与显示器", "太窄 变宽 太宽 位置变化 自由拖动 多屏 停靠 48px 竖屏", 0, 0); }
-  if (id == 2) { return item("歌词时间校准", "修改当前歌曲的时间偏移", "歌词不准 不同步 慢 快 延迟 提前 校正 时间轴", 2, 0); }
-  if (id == 3) { return item("更换歌词版本", "查找其他版本、选择本地文件或恢复自动", "歌词不对 匹配错了 误匹配 歌词不匹配 换词 选词", 2, 2); }
-  if (id == 4) { return item("选择媒体源", "固定播放器、返回自动跟随或重新连接", "连不上 没有播放 找不到 来源 系统会话 smtc", 1, 0); }
-  if (id == 5) { return item("应用音量合成器", "调整音量、静音、滚轮步长和频谱", "声音 没声音 没有声音 声音小 波形 音频", 3, 0); }
-  if (id == 6) { return item("桌面音乐卡片", "打开、设置大小、置顶和紧凑布局", "独立 迷你 桌面歌词 小窗 贴边 保持在最上层", 0, 0); }
-  if (id == 7) { return item("歌词匹配来源", "拖动标签调整在线优先级、设置本地目录与缓存", "没有歌词 不显示歌词 歌词不动 清理 清除 词源 lrc ttml yrc lrclib 网易云 qq音乐 标签 顺序 排序 拖动 拖拽 联网", 2, 1); }
-  if (id == 8) { return item("双语和逐字歌词", "译文、音译、双行显示、逐字高亮与字号", "外语 翻译 拼音 罗马音 英文 听歌 看词 字体", 2, 0); }
-  if (id == 9) { return item("专辑封面", "指定本地图片或选择在线补图", "封面补全 没有封面 图片不对 唱片 插图", 0, 2); }
-  if (id == 10) { return item("外观与动效", "主题、材质、封面旋转、频谱、动画和帧率", "胶囊不透明度 颜色 帧率 性能 fps 浅色 深色 镜像", 0, 1); }
-  if (id == 11) { return item("Spotify Connect", "授权、绑定本机和同步收藏", "spotify red heart 喜欢 红心 客户端 client id 回调", 1, 2); }
-  if (id == 12) { return item("播放器连接选项", "桌面适配、浏览器、foobar2000 与洛雪音乐", "lx music beefweb openapi apple qq音乐 酷狗 酷我 汽水 aimp 切歌通知", 1, 1); }
-  if (id == 13) { return item("声音输出设备", "切换 Windows 默认输出，打开空间音效", "扬声器 设备 耳机 蓝牙 音响", 3, 1); }
-  if (id == 14) { return item("专注模式和背景画廊", "选择动态光影、专注歌词样式与目标屏幕", "全屏歌词 动态背景 壁纸 副屏 氛围 动画 29", 4, 0); }
-  if (id == 15) { return item("游戏模式", "全屏胶囊、单行歌词和切歌提示", "全屏播放 暂停也显示 允许鼠标操作 游戏中 穿透 提示四秒", 5, 0); }
-  if (id == 16) { return item("自定义全局快捷键", "修改播放、切歌与窗口快捷键", "热键 键盘 冲突 ctrl alt 快捷键", 6, 0); }
-  if (id == 17) { return item("单曲记录与本地喜欢", "管理收藏、歌词文件与时间偏移记录", "心形 红心 收藏 标记 歌曲历史", 7, 0); }
-  if (id == 18) { return item("关于与启动", "版本、开机自启、静音演示与隐私说明", "启动项 自动启动 退出 自启动 隐私 离线", 8, 0); }
-  if (id == 22) { return item("本机歌词目录", "添加多个目录，扫描子目录或调整优先级", "文件夹 路径 关联 文件 索引 目录 扫描 本地歌词", 2, 3); }
-  if (id == 23) { return item("椒盐音乐 · SPW Lyrics", "只读订阅本机插件歌词和时间轴", "salt player 插件 spw api 端口 令牌 spl", 2, 4); }
-  if (id == 21) { return item("检查更新", "版本、安装包与本地清单校验", "新版本 升级 更新 sha256 下载 校验 msi zip 清单 发布 自动更新", 8, 1); }
-  if (id == 20) { return item("找不到歌名？查看连接指引", "按播放器排查系统媒体控制与桌面适配", "没歌名 没有歌名 识别 标题 连不上 网易云 qq 酷狗 酷我 汽水 波点 音乐 播放器 来源 smtc", 1, 3); }
-  if (id == 24) { return item("胶囊组件顺序", "移动封面、歌词、频谱和播控，按需显示收藏与设备", "盖子 右侧 封面靠右 排序 音量 图标 悬停", 0, 3); }
-  if (id == 25) { return item("封面与贴角样式", "唱片转速、圆角方形、歌词斜体、下一句与系统主题", "双行向上滚动 贴边 背景 高度 透明 颜色 尺寸 转圈 进度条", 0, 4); }
-  if (id == 26) { return item("单击和拖动", "分区操作、打开播放器、进度跳转和位置锁定", "点击 交互 手势 恢复播放器 切换喜欢 点击封面", 0, 5); }
-  if (id == 27) { return item("灵动岛、下方居中和任务栏", "选择胶囊模式，调整顶部间距、离底高度与宽度", "站位 居中 顶部 位置 距离 底部 中下 浮窗 悬浮 island 置顶 双开 自由悬浮 鼠标避让", 9, 0); }
-  if (id == 28) { return item("悬停与切歌提示", "在胶囊和托盘预览歌曲，调整切歌提示时间和位置", "预览 弹窗 卡片 提醒 通知 时间 停留", 9, 1); }
-  if (id == 29) { return item("卡片穿透与自动显示", "定位到副屏，切换材质或恢复鼠标操作", "穿透 鼠标 恢复点击 副屏 透明 卡片 锁定", 9, 2); }
-  if (id == 30) { return item("展开面板", "调整紧凑布局、大小、歌词与唱片形封面", "锁定 固定 圆柱歌词 弹出 播放面板 隐藏", 9, 3); }
-  if (id == 31) { return item("悬浮球", "将封面放在屏幕一侧，显示圆形进度条", "圆球 移动 边缘 浮球", 9, 0); }
-  if (id == 32) { return item("独立黑胶唱机", "唱片、唱臂和材质，支持独立缩放与多屏", "唱盘 唱片机 复古 胡桃木", 9, 4); }
-  if (id == 33) { return item("播放文字字体与字号", "选择本机字体、预览文字或放大到 300%", "字形 字号大小 缩放 字体颜色 文字大小 放大", 2, 5); }
-  if (id == 34) { return item("专注图片与指针", "选择本机背景图片、调暗图片或切换三行和五行歌词", "自定义图片 自选壁纸 背景图 进度条 自动隐藏 微光 三行 五行 鼠标", 4, 1); }
-  if (id == 35) { return item("QQ 音乐 SMTC 和歌词", "固定 QQ 音乐、查看连接状态和启用在线匹配", "qqmusic qq音乐 qq音乐smtc 独占 专属 歌词 歌手 未找到 播放器 系统媒体传输控件", 1, 6); }
-  if (id == 36) { return item("启动与联动", "登录 Windows 或随选定的播放器打开胶囊", "启动项 自启 自动 登录 随播放器 QQ 音乐 网易云 退出联动", 8, 2); }
-  if (id == 37) { return item("鼠标手势与托盘", "关闭托盘点击或滚轮操作，调整长按拖动与停靠", "左键 中键 Shift 快捷键 音量 切歌 上提 拖回任务栏 进入专注", 0, 6); }
-  if (id == 38) { return item("播放器默认歌词偏移", "设置各播放器的歌词校准，单曲可独立设置或恢复跟随", "统一 延迟 时间轴 提前 慢 进度 跳转 同步 毫秒 默认值", 2, 6); }
-  if (id == 39) { return item("歌词联动", "让专注背景随歌词关键词变化", "原文 译文 关键词 效果 雨 雪 海浪 流星 萤火 心跳 咖啡 花瓣", 4, 2); }
-  if (id == 40) { return item("优先同平台歌词", "网易云和 QQ 音乐播放时优先查对应的已启用来源", "播放器 跟随 同平台 来源优先级 标签 顺序", 2, 1); }
-  return item("恢复窗口位置", "重置胶囊、桌面卡片和专注窗口的位置", "找不到窗口 丢失 不见了 屏幕外 恢复默认", 0, 0);
-}
+// Indices are the IDs used by searchPick, including Reset windows at 19.
+const entries: Array<Entry> = [
+  { title: "检查遮挡", detail: "检查胶囊能否接收鼠标点击", words: "点不动 点击不了 遮住 没反应 鼠标 穿透", page: 0, tab: 0 },
+  { title: "调整胶囊宽度和位置", detail: "固定宽度、自动避让、任务栏与显示器", words: "太窄 变宽 太宽 位置变化 自由拖动 多屏 停靠 48px 竖屏", page: 0, tab: 0 },
+  { title: "歌词时间校准", detail: "修改当前歌曲的时间偏移", words: "歌词不准 不同步 慢 快 延迟 提前 校正 时间轴", page: 2, tab: 0 },
+  { title: "更换歌词版本", detail: "查找其他版本、选择本地文件或恢复自动", words: "歌词不对 匹配错了 误匹配 歌词不匹配 换词 选词", page: 2, tab: 2 },
+  { title: "选择媒体源", detail: "固定播放器、返回自动跟随或重新连接", words: "连不上 没有播放 找不到 来源 系统会话 smtc", page: 1, tab: 0 },
+  { title: "应用音量合成器", detail: "调整音量、静音、滚轮步长和频谱", words: "声音 没声音 没有声音 声音小 波形 音频", page: 3, tab: 0 },
+  { title: "桌面音乐卡片", detail: "打开、设置大小、置顶和紧凑布局", words: "独立 迷你 桌面歌词 小窗 贴边 保持在最上层", page: 0, tab: 0 },
+  { title: "歌词匹配来源", detail: "拖动标签调整在线优先级、设置本地目录与缓存", words: "没有歌词 不显示歌词 歌词不动 清理 清除 词源 lrc ttml yrc lrclib 网易云 qq音乐 标签 顺序 排序 拖动 拖拽 联网", page: 2, tab: 1 },
+  { title: "双语和逐字歌词", detail: "译文、音译、双行显示、逐字高亮与字号", words: "外语 翻译 拼音 罗马音 英文 听歌 看词 字体", page: 2, tab: 0 },
+  { title: "专辑封面", detail: "指定本地图片或选择在线补图", words: "封面补全 没有封面 图片不对 唱片 插图", page: 0, tab: 2 },
+  { title: "外观与动效", detail: "主题、材质、封面旋转、频谱、动画和帧率", words: "胶囊不透明度 颜色 帧率 性能 fps 浅色 深色 镜像", page: 0, tab: 1 },
+  { title: "Spotify Connect", detail: "授权、绑定本机和同步收藏", words: "spotify red heart 喜欢 红心 客户端 client id 回调", page: 1, tab: 2 },
+  { title: "播放器连接选项", detail: "桌面适配、浏览器、foobar2000 与洛雪音乐", words: "lx music beefweb openapi apple qq音乐 酷狗 酷我 汽水 aimp 切歌通知", page: 1, tab: 1 },
+  { title: "声音输出设备", detail: "切换 Windows 默认输出，打开空间音效", words: "扬声器 设备 耳机 蓝牙 音响", page: 3, tab: 1 },
+  { title: "专注模式和背景画廊", detail: "选择动态光影、专注歌词样式与目标屏幕", words: "全屏歌词 动态背景 壁纸 副屏 氛围 动画 29", page: 4, tab: 0 },
+  { title: "游戏模式", detail: "全屏胶囊、单行歌词和切歌提示", words: "全屏播放 暂停也显示 允许鼠标操作 游戏中 穿透 提示四秒", page: 5, tab: 0 },
+  { title: "自定义全局快捷键", detail: "修改播放、切歌与窗口快捷键", words: "热键 键盘 冲突 ctrl alt 快捷键", page: 6, tab: 0 },
+  { title: "单曲记录与本地喜欢", detail: "管理收藏、歌词文件与时间偏移记录", words: "心形 红心 收藏 标记 歌曲历史", page: 7, tab: 0 },
+  { title: "关于与启动", detail: "版本、开机自启、静音演示与隐私说明", words: "启动项 自动启动 退出 自启动 隐私 离线", page: 8, tab: 0 },
+  { title: "恢复窗口位置", detail: "重置胶囊、桌面卡片和专注窗口的位置", words: "找不到窗口 丢失 不见了 屏幕外 恢复默认", page: 0, tab: 0 },
+  { title: "找不到歌名？查看连接指引", detail: "按播放器排查系统媒体控制与桌面适配", words: "没歌名 没有歌名 识别 标题 连不上 网易云 qq 酷狗 酷我 汽水 波点 音乐 播放器 来源 smtc", page: 1, tab: 3 },
+  { title: "检查更新", detail: "版本、安装包与本地清单校验", words: "新版本 升级 更新 sha256 下载 校验 msi zip 清单 发布 自动更新", page: 8, tab: 1 },
+  { title: "本机歌词目录", detail: "添加多个目录，扫描子目录或调整优先级", words: "文件夹 路径 关联 文件 索引 目录 扫描 本地歌词", page: 2, tab: 3 },
+  { title: "椒盐音乐 · SPW Lyrics", detail: "只读订阅本机插件歌词和时间轴", words: "salt player 插件 spw api 端口 令牌 spl", page: 2, tab: 4 },
+  { title: "胶囊组件顺序", detail: "移动封面、歌词、频谱和播控，按需显示收藏与设备", words: "盖子 右侧 封面靠右 排序 音量 图标 悬停", page: 0, tab: 3 },
+  { title: "封面与贴角样式", detail: "唱片转速、圆角方形、歌词斜体、下一句与系统主题", words: "双行向上滚动 贴边 背景 高度 透明 颜色 尺寸 转圈 进度条", page: 0, tab: 4 },
+  { title: "单击和拖动", detail: "分区操作、打开播放器、进度跳转和位置锁定", words: "点击 交互 手势 恢复播放器 切换喜欢 点击封面", page: 0, tab: 5 },
+  { title: "灵动岛、下方居中和任务栏", detail: "选择胶囊模式，调整顶部间距、离底高度与宽度", words: "站位 居中 顶部 位置 距离 底部 中下 浮窗 悬浮 island 置顶 双开 自由悬浮 鼠标避让", page: 9, tab: 0 },
+  { title: "悬停与切歌提示", detail: "在胶囊和托盘预览歌曲，调整切歌提示时间和位置", words: "预览 弹窗 卡片 提醒 通知 时间 停留", page: 9, tab: 1 },
+  { title: "卡片穿透与自动显示", detail: "定位到副屏，切换材质或恢复鼠标操作", words: "穿透 鼠标 恢复点击 副屏 透明 卡片 锁定", page: 9, tab: 2 },
+  { title: "展开面板", detail: "调整紧凑布局、大小、歌词与唱片形封面", words: "锁定 固定 圆柱歌词 弹出 播放面板 隐藏", page: 9, tab: 3 },
+  { title: "悬浮球", detail: "将封面放在屏幕一侧，显示圆形进度条", words: "圆球 移动 边缘 浮球", page: 9, tab: 0 },
+  { title: "独立黑胶唱机", detail: "唱片、唱臂和材质，支持独立缩放与多屏", words: "唱盘 唱片机 复古 胡桃木", page: 9, tab: 4 },
+  { title: "播放文字字体与字号", detail: "选择本机字体、预览文字或放大到 300%", words: "字形 字号大小 缩放 字体颜色 文字大小 放大", page: 2, tab: 5 },
+  { title: "专注图片与指针", detail: "选择本机背景图片、调暗图片或切换三行和五行歌词", words: "自定义图片 自选壁纸 背景图 进度条 自动隐藏 微光 三行 五行 鼠标", page: 4, tab: 1 },
+  { title: "QQ 音乐 SMTC 和歌词", detail: "固定 QQ 音乐、查看连接状态和启用在线匹配", words: "qqmusic qq音乐 qq音乐smtc 独占 专属 歌词 歌手 未找到 播放器 系统媒体传输控件", page: 1, tab: 6 },
+  { title: "启动与联动", detail: "登录 Windows 或随选定的播放器打开胶囊", words: "启动项 自启 自动 登录 随播放器 QQ 音乐 网易云 退出联动", page: 8, tab: 2 },
+  { title: "鼠标手势与托盘", detail: "关闭托盘点击或滚轮操作，调整长按拖动与停靠", words: "左键 中键 Shift 快捷键 音量 切歌 上提 拖回任务栏 进入专注", page: 0, tab: 6 },
+  { title: "播放器默认歌词偏移", detail: "设置各播放器的歌词校准，单曲可独立设置或恢复跟随", words: "统一 延迟 时间轴 提前 慢 进度 跳转 同步 毫秒 默认值", page: 2, tab: 6 },
+  { title: "歌词联动", detail: "让专注背景随歌词关键词变化", words: "原文 译文 关键词 效果 雨 雪 海浪 流星 萤火 心跳 咖啡 花瓣", page: 4, tab: 2 },
+  { title: "优先同平台歌词", detail: "网易云和 QQ 音乐播放时优先查对应的已启用来源", words: "播放器 跟随 同平台 来源优先级 标签 顺序", page: 2, tab: 1 },
+];
 
 fn matches(e: Entry): boolean { return b.matches(e.title, e.detail, e.words); }
 export fn open(id: i32): void {
-  if (id < 0 || id >= 41) { return; }
-  const e = entry(id);
+  if (id < 0 || (id as usize) >= entries.length) { return; }
+  const e = entries[id as usize];
   b.set("page", e.page);
   b.set("subPage", e.tab);
   if (id == 0) { b.command("checkCover", 0, 4); }
 }
 export fn navigate(delta: i32, choose: boolean): void {
-  let ids: Array<i32, 41>;
+  let ids: Array<i32, entries.length>;
   let n: i32 = 0;
-  for (let i: i32 = 0; i < 41; i++) {
-    if (matches(entry(i))) { ids[n as usize] = i; n = n + 1; }
+  for (let i: usize = 0; i < entries.length; i++) {
+    if (matches(entries[i])) { ids[n as usize] = i as i32; n++; }
   }
   if (n == 0) { return; }
   let pos = b.get("searchIndex") + delta;
@@ -81,7 +79,7 @@ export fn field(p: u.Ui): void {
   let a: f32 = 0.054;
   if (over || active) { a = 0.1; }
   g.rect(p.c, 466, 22, 246, 34, 10, 0, p.ink, a);
-  u.glyph(p, icon.search(), 486, 39, 14, p.ink, 0.71);
+  u.glyph(p, icon.search, 486, 39, 14, p.ink, 0.71);
   if (active) {
     g.rect(p.c, 466, 22, 246, 34, 10, 1, p.accent, 0.58);
     const query = b.str("searchText");
@@ -89,7 +87,7 @@ export fn field(p: u.Ui): void {
     g.label(p.c, query, 505, 24, 165, 30, 14, 0, p.ink, 1, p.ink, 0, u.max(0, width - 165));
     const x = 507 + u.min(165, width);
     g.line(p.c, x, 31, x, 47, 1.4, p.accent, 0.95);
-    u.button(p, "searchOpen", 0, icon.close(), 694, 39, 12, 25, false, true);
+    u.button(p, "searchOpen", 0, icon.close, 694, 39, 12, 25, false, true);
   } else {
     u.label(p, "搜索设置", 505, 24, 120, 30, 13, 0, p.ink, 0.62);
     u.label(p, "Ctrl F", 631, 24, 65, 30, 12, 20, p.ink, 0.5);
@@ -100,8 +98,8 @@ export fn draw(p: u.Ui): void {
   const current = b.get("searchIndex");
   const first = (current / 7) * 7;
   let count: i32 = 0;
-  for (let i: i32 = 0; i < 41; i++) {
-    const e = entry(i);
+  for (let i: usize = 0; i < entries.length; i++) {
+    const e = entries[i];
     if (matches(e)) {
       if (count >= first && count < first + 7) {
         const y = 124 + ((count - first) as f32) * 65;
@@ -109,22 +107,22 @@ export fn draw(p: u.Ui): void {
         let color = p.ink;
         let a: f32 = 0.038;
         if (selected) { a = 0.112; color = p.accent; }
-        if (u.hit(p, "searchPick", i, 232, y - 28, 570, 57)) { a = a + 0.063; }
+        if (u.hit(p, "searchPick", i as i32, 232, y - 28, 570, 57)) { a = a + 0.063; }
         g.rect(p.c, 232, y - 28, 570, 57, 12, 0, color, a);
         u.label(p, e.title, 249, y - 24, 480, 27, 15, 1, color, 1);
         u.label(p, e.detail, 249, y + 1, 490, 23, 12, 0, p.ink, 0.65);
-        u.glyph(p, icon.right(), 777, y, 14, color, 0.8);
+        u.glyph(p, icon.right, 777, y, 14, color, 0.8);
       }
-      count = count + 1;
+      count++;
     }
   }
   if (count == 0) {
-    u.glyph(p, icon.search(), 517, 251, 33, p.accent, 1);
+    u.glyph(p, icon.search, 517, 251, 33, p.accent, 1);
     u.label(p, "没有找到相关设置", 232, 295, 570, 35, 18, 9, p.ink, 1);
     u.label(p, "试试「点不动」「歌词不准」或「没声音」", 232, 338, 570, 28, 13, 8, p.dim, 1);
   } else if (count > 7) {
-    u.button(p, "searchMove", -7, icon.left(), 737, 567, 15, 32, false, true);
-    u.button(p, "searchMove", 7, icon.right(), 782, 567, 15, 32, false, true);
+    u.button(p, "searchMove", -7, icon.left, 737, 567, 15, 32, false, true);
+    u.button(p, "searchMove", 7, icon.right, 782, 567, 15, 32, false, true);
   }
   u.label(p, "↑ ↓ 选择    Enter 进入    Esc 返回", 232, 552, 465, 30, 13, 0, p.dim, 1);
 }

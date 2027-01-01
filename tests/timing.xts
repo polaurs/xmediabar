@@ -1,6 +1,29 @@
 import * as t from "../src/timing";
 import * as bar from "../src/bar_layout";
+import * as ranges from "../src/prefs/ranges";
 import { math } from "std";
+
+fn checkRanges(): boolean {
+  if (ranges.indexOf("") != -1 || ranges.indexOf("widthX") != -1 || ranges.indexOf("Width") != -1) { return false; }
+  if (ranges.indexOf("width") != 0 || ranges.indexOf("photoShade") != 21) { return false; }
+  if (ranges.decode(-10001) != null || ranges.decode((ranges.items.length as i32) * 10001) != null) { return false; }
+  for (let i: usize = 0; i < ranges.items.length; i++) {
+    const item = ranges.items[i];
+    if (ranges.indexOf(item.key) != (i as i32) || item.high <= item.low) { return false; }
+    let last = item.low;
+    for (let t: i32 = 0; t <= 10000; t++) {
+      const change = ranges.decode((i as i32) * 10001 + t);
+      if (change == null || change.key != item.key) { return false; }
+      if (change.value < last || change.value > item.high) { return false; }
+      // Nearest integer, with ties rounded up.
+      const error = 10000 * (change.value - item.low) - (item.high - item.low) * t;
+      if (error <= -5000 || error > 5000) { return false; }
+      last = change.value;
+    }
+    if (last != item.high) { return false; }
+  }
+  return true;
+}
 
 fn main(): i32 {
   if (t.cursor(980, 1000, 1500, 3, 2) != 3 || t.cursor(1125, 1000, 1500, 3, 2) != 3.5) { return 1; }
@@ -27,6 +50,7 @@ fn main(): i32 {
       }
     }
   }
-  std.println("XTS timing, seek, drum, marquee and 122752 bar layouts ok");
+  if (!checkRanges()) { return 11; }
+  std.println("XTS timing, seek, drum, marquee, slider ranges and 122752 bar layouts ok");
   return 0;
 }

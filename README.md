@@ -33,9 +33,9 @@ Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交
 
 ## 构建
 
-保持 `xtsc`、`xframe`、`xmediabar` 为同级目录。使用 PowerShell 7.2+、x64 XTS 编译器和配套 LLVM-MinGW 工具链、MSVC 2022 桌面 C++ 组件、含 C++/WinRT 的 Windows SDK，以及 [xts.json](xts.json) 指定的 XFrame 0.2.0-dev。需包含 Windows 叠加窗口模块的 `borrowedHwnd` 和 `frameBgra` 接口。使用独立编译器路径时可传 `-Compiler` 和 `-Toolchain`。
+使用 Windows x64、PowerShell 7.2+、**xtsc Windows v116 或更新版本**和配套 LLVM-MinGW 工具链、MSVC 2022 桌面 C++ 组件以及含 C++/WinRT 的 Windows SDK。将 `xframe` 与 `xmediabar` 放在同一父目录下。构建默认使用 PATH 上的 `xtsc`，也可以指定 `-Compiler` 和 `-Toolchain`。
 
-xtsc v111.1 和 v112 使用 [xts.lock](xts.lock) 校验本地依赖，通过 `xframe/window`、`xframe/graphics`、`xframe/win/overlay` 导入，按需链接 Windows 绘图实现。锁文件只记录路径和版本，本版对应 [XFrame 0.2.0-dev](https://github.com/polaurs/XFrame/tree/09e71db6543fd655569283412326be2d7c675929)。v108 仍可用下面的构建脚本，它根据公开导出表生成相对导入副本到 `build/legacy-xts`，不会改动源码或安装全局工具。直接用原始模块做类型检查需要支持本地包的编译器。
+[xts.json](xts.json) 和 [xts.lock](xts.lock) 锁定同级的 [XFrame](https://github.com/polaurs/XFrame) **0.2.1-dev**。这个版本的绘图入口支持同步借用短文本。更新项目时请同时更新框架。构建会先检查值分派语法和依赖锁，再编译 Windows 宿主。旧版编译器的相对导入兼容脚本已移除。
 
 ```powershell
 ./build.ps1 build
@@ -45,16 +45,21 @@ xtsc v111.1 和 v112 使用 [xts.lock](xts.lock) 校验本地依赖，通过 `xf
 ./build.ps1 package
 ```
 
-本机同时有两代编译器时，可显式使用新版。
+日常构建默认使用 `--release --incremental --cache-dir build/xts-cache`。Windows xtsc v116.1 起也会缓存 XFrame 的原生 C 对象，每次仍按当前输入链接。打包使用整程序构建。用 `./build.ps1 build -Verbose` 查看模块命中数和复用的文件。
+
+辅助程序、宿主对象、DLL、图标、资源与 GUI 副本按输入和产物的内容摘要复用。首次切换到新版脚本会重建原生对象。用 `./build.ps1 build -Rebuild` 强制重建并禁用本次 XTS 缓存。更换同版本 SDK 的系统头文件或库后也请执行一次强制重建。
+
+同级目录有完整的 v116 自举包时，可对照 stage2 整程序和 stage3 分模块构建。使用同一编译器时，直接运行 `./tests/compilers.ps1` 即可。
 
 ```powershell
-$cc = (Resolve-Path ../xtsc/dist/xtsc-windows-x64-v112/stage2/xtsc.exe).Path
-$legacy = (Resolve-Path ../xtsc/dist/xtsc-windows-x64-v108-r1/stage2/xtsc.exe).Path
-& $cc deps src/main.xts
+$bundle = (Resolve-Path ../xtsc/dist/xtsc-windows-x64-v116).Path
+$cc = "$bundle/stage2/xtsc.exe"
+& $cc lock --check
 & $cc --check --json --locked src/main.xts | ConvertFrom-Json | Select-Object success,diagnostics
-./build.ps1 test -Compiler $cc
-./tests/compilers.ps1 -LegacyCompiler $legacy -PackageCompiler $cc
+./tests/compilers.ps1 -Compiler $cc -SplitCompiler "$bundle/stage3/xtsc.exe"
 ```
+
+[对照测试](tests/compilers.ps1)会用 `./build.ps1 measure` 生成独立的 `build/XMediaBar.Metrics.exe`。两种构建都运行隐藏交互和全量渲染，检查 XTS 堆分配并逐张对比 PNG。可用 `./build.ps1 build -WholeProgram` 单独构建整程序版本。
 
 `test` 使用自写的文字、图像、模拟接口和临时文件。`integration` 需要可交互 Windows 桌面，会短暂发布自建静音媒体会话。打包输出在 `dist`，包含 ZIP、当前用户 MSI、摘要和本地更新清单。不会安装应用或替换正在运行的副本。
 
@@ -77,7 +82,7 @@ Melos 整体按 [GPL-3.0-or-later](https://github.com/Yourkaikai/Melos/blob/4a56
 
 Copyright © 2027 polaurs。XMediaBar 自有代码与文档采用 [MIT + No Claude License 1.0](LICENSE)（`LicenseRef-MITNC-1.0`）。源码可见，使用与再分发受第 2 条限制。此许可与标准 MIT 有别，未获 OSI 开源认证。再分发时须保留版权、许可声明和第 2 条限制，完整条款以许可原文为准。
 
-- ZIP 便携包和 MSI 安装目录中的 `LICENSE.txt` 覆盖本项目与 [XFrame 0.2.0-dev](https://github.com/polaurs/XFrame/blob/09e71db6543fd655569283412326be2d7c675929/LICENSE)，两份版权与许可声明相同。`XTSC.txt` 单独保留 [xtsc 运行库的版权与许可声明](docs/licenses/XTSC.txt)。
+- ZIP 便携包和 MSI 安装目录中的 `LICENSE.txt` 覆盖本项目与 [XFrame 0.2.1-dev](https://github.com/polaurs/XFrame/blob/main/LICENSE)，两份版权与许可声明相同。`XTSC.txt` 单独保留 [xtsc 运行库的版权与许可声明](docs/licenses/XTSC.txt)。
 - 播放器、在线服务、音乐、歌词和封面的权利归各自权利人。示例图片来自程序的静音演示，发行包未附带商业音乐或歌词。
 
 ## 更多预览

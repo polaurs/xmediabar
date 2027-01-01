@@ -1,0 +1,45 @@
+// The row index is the hit ID passed to the Windows host. Rendering and
+// input decoding must use the same bounds, including zero-based ranges.
+export type Range = { key: string; low: i32; high: i32; suffix: string; };
+export const items: Array<Range> = [
+  { key: "width", low: 48, high: 720, suffix: " px" },
+  { key: "opacity", low: 30, high: 100, suffix: "%" },
+  { key: "cardSize", low: 70, high: 165, suffix: "%" },
+  { key: "fontScale", low: 75, high: 300, suffix: "%" },
+  { key: "focusFont", low: 65, high: 300, suffix: "%" },
+  { key: "gameWidth", low: 180, high: 760, suffix: " px" },
+  { key: "wheel", low: 1, high: 10, suffix: "%" },
+  { key: "barArtSize", low: 55, high: 120, suffix: "%" },
+  { key: "spinSeconds", low: 3, high: 90, suffix: " 秒" },
+  { key: "floatWidth", low: 128, high: 820, suffix: " px" },
+  { key: "floatOpacity", low: 15, high: 100, suffix: "%" },
+  { key: "peekDelay", low: 150, high: 1200, suffix: " ms" },
+  { key: "changeSeconds", low: 2, high: 12, suffix: " 秒" },
+  { key: "panelSize", low: 65, high: 160, suffix: "%" },
+  { key: "lowerDistance", low: 6, high: 40, suffix: "%" },
+  { key: "lowerWidth", low: 208, high: 760, suffix: " px" },
+  { key: "islandTop", low: 0, high: 160, suffix: " px" },
+  { key: "islandWidth", low: 164, high: 340, suffix: " px" },
+  { key: "orbSize", low: 44, high: 126, suffix: " px" },
+  { key: "deckSize", low: 65, high: 170, suffix: "%" },
+  { key: "captionScale", low: 75, high: 300, suffix: "%" },
+  { key: "photoShade", low: 12, high: 88, suffix: "%" },
+];
+
+export fn indexOf(key: string): i32 {
+  for (let i: usize = 0; i < items.length; i++) {
+    if (items[i].key == key) { return i as i32; }
+  }
+  return -1;
+}
+
+// shell.cpp packs the hit ID and the inclusive fraction 0..10000.
+export type Change = { key: string; value: i32; };
+export fn decode(encoded: i32): Change | null {
+  const id = encoded / 10001;
+  if (id < 0 || (id as usize) >= items.length) { return null; }
+  const item = items[id as usize];
+  const t = encoded % 10001;
+  const value = item.low + ((item.high - item.low) * t + 5000) / 10000;
+  return { key: item.key, value };
+}

@@ -242,7 +242,6 @@ wstring App::text(wstring_view key,int i) const {
     if(key==L"total")return track.duration?format_time(track.duration):L"--:--";
     if(key==L"clock")return renderTest?L"20:36":clock_value();
     if(key==L"notice")return now<noticeEnd?notice:L"";
-    if(key==L"volume")return volume>=0?std::to_wstring(volume)+L"%":L"—";
     if(key==L"mixName" && valid(mix.sessions,i))return mix.sessions[i].display;
     if(key==L"device" && valid(mix.devices,i))return mix.devices[i].name;
     if(key==L"source" && demo)return L"静音演示";
@@ -303,10 +302,6 @@ wstring App::text(wstring_view key,int i) const {
             (item.album.empty()?L"":L"   ·   "+item.album);
         if(key==L"matchTime")return item.length?format_time(item.length):L"--:--";
     }
-    if(key==L"offset" || key==L"playerOffset"){
-        int ms=get(key);
-        return (ms>0?L"+":L"")+std::to_wstring(ms)+L" ms";
-    }
     if(key==L"screen" && !screens.empty()) {
         i=clamp(i,0,int(screens.size())-1);
         return monitor_name(screens[i],i);
@@ -319,13 +314,6 @@ wstring App::text(wstring_view key,int i) const {
         auto const& saved=std::next(prefs.tracks.begin(),i)->second;
         return (saved.heart?L"♥   ":L"")+saved.title+L"   ·   "+saved.artist;
     }
-    if(key==L"number")return std::to_wstring(i);
-    if(key==L"seconds")return std::to_wstring(i)+L" 秒";
-    if(key==L"milliseconds")return std::to_wstring(i)+L" ms";
-    if(key==L"percent")return std::to_wstring(i)+L"%";
-    if(key==L"distance")return std::to_wstring(i)+L" px";
-    if(key==L"pixels")return i?std::to_wstring(i)+L" px":L"自动";
-    if(key==L"fps")return std::to_wstring(i)+L" FPS";
     return {};
 }
 } // namespace mb

@@ -11,17 +11,21 @@ import * as panel from "./panel";
 import * as focus from "./focus";
 import * as settings from "./settings";
 
-fn name(index: i32): string {
-  if (index == 1) { return "XMediaBar · 正在播放"; }
-  if (index == 2) { return "XMediaBar · 桌面卡片"; }
-  if (index == 3) { return "XMediaBar · 专注"; }
-  if (index == 4) { return "XMediaBar · 设置"; }
-  if (index == 5) { return "XMediaBar · 全屏胶囊"; }
-  if (index == 6) { return "XMediaBar · 悬浮胶囊"; }
-  if (index == 7) { return "XMediaBar · 播放预览"; }
-  if (index == 8) { return "XMediaBar · 黑胶唱机"; }
-  return "XMediaBar";
-}
+// Table indices match the View enum in the Windows host. Only focus and settings
+// participate in task switching. A hidden view can release just its canvas.
+type ViewInfo = { title: string; task: boolean; };
+type Slot = { window: view.Window; canvas: g.Canvas | null; };
+const views: Array<ViewInfo> = [
+  { title: "XMediaBar", task: false },
+  { title: "XMediaBar · 正在播放", task: false },
+  { title: "XMediaBar · 桌面卡片", task: false },
+  { title: "XMediaBar · 专注", task: true },
+  { title: "XMediaBar · 设置", task: true },
+  { title: "XMediaBar · 全屏胶囊", task: false },
+  { title: "XMediaBar · 悬浮胶囊", task: false },
+  { title: "XMediaBar · 播放预览", task: false },
+  { title: "XMediaBar · 黑胶唱机", task: false },
+];
 
 fn draw(index: i32, c: g.Canvas): boolean {
   if (!g.beginScale(c, 0, 0, b.real("scale", index))) { return false; }
@@ -30,14 +34,23 @@ fn draw(index: i32, c: g.Canvas): boolean {
     return false;
   }
   const p = ui.make(index, c);
-  if (index == 6 && b.get("mode") == 4) { vinyl.orb(p); }
-  else if (index == 6 && b.get("mode") != 3) { island.draw(p); }
-  else if (index == 8) { vinyl.deck(p); }
-  else if (index == 0 || index == 5 || index == 6) { bar.draw(p); }
-  else if (index == 7) { panel.preview(p); }
-  else if (index == 1 || index == 2) { panel.draw(p); }
-  else if (index == 3) { focus.draw(p); }
-  else if (index == 4) { settings.draw(p); }
+  switch (index) {
+    case 0: { bar.draw(p); }
+    case 1: { panel.draw(p); }
+    case 2: { panel.draw(p); }
+    case 3: { focus.draw(p); }
+    case 4: { settings.draw(p); }
+    case 5: { bar.draw(p); }
+    case 6: {
+      switch (b.get("mode")) {
+        case 3: { bar.draw(p); }
+        case 4: { vinyl.orb(p); }
+        default: { island.draw(p); }
+      }
+    }
+    case 7: { panel.preview(p); }
+    case 8: { vinyl.deck(p); }
+  }
   return g.end(c);
 }
 
@@ -48,17 +61,16 @@ fn main(): i32 {
     if (code < 0) { return 0; }
     return code;
   }
-  let windows: Array<usize, 9>;
-  let canvases: Array<usize, 9>;
+  let slots: Array<Slot, views.length>;
   let count: i32 = 0;
-  while (count < 9) {
-    const w = view.open(name(count), 160, 90, false);
+  while ((count as usize) < views.length) {
+    const info = views[count as usize];
+    const w = view.open(info.title, 160, 90, false);
     if (w == null) { code = 10 + count; break; }
-    windows[count as usize] = w.id;
-    canvases[count as usize] = 0;
+    slots[count as usize] = { window: w, canvas: null };
+    // Count successful opens even if configuration or attachment fails.
     count++;
-    const task = count == 4 || count == 5;
-    if (!overlay.configure(w, task, task, false)) { code = 60 + count; break; }
+    if (!overlay.configure(w, info.task, info.task, false)) { code = 60 + count; break; }
     if (!b.attach(count - 1, w)) { code = 30 + count; break; }
   }
   if (code == 0 && !b.start()) { code = 40; }
@@ -67,38 +79,35 @@ fn main(): i32 {
     actions.process();
     for (let i: i32 = 0; i < count; i++) {
       const slot = i as usize;
-      const w: view.Window = { id: windows[slot] };
+      const w = slots[slot].window;
+      const old = slots[slot].canvas;
       if (!view.wait(w, 0)) { code = 50 + i; break; }
       // A dormant top-level window needs no render target, texture or layout.
       if (b.flag("sleeping") || b.at("visible", i) == 0 || view.minimized(w)) {
-        if (canvases[slot] != 0) {
-          const old: g.Canvas = { id: canvases[slot], owner: w.id };
+        if (old != null) {
           g.close(old);
-          canvases[slot] = 0;
+          slots[slot].canvas = null;
           b.set("released", i);
         }
         continue;
       }
       if (!b.begin(i)) { continue; }
-      if (canvases[slot] == 0) {
-        const created = g.create(w);
-        if (created == null) { code = 20 + i; break; }
-        canvases[slot] = created.id;
-      }
-      const c: g.Canvas = { id: canvases[slot], owner: w.id };
+      if (old == null) { slots[slot].canvas = g.create(w); }
+      const c = slots[slot].canvas;
+      if (c == null) { code = 20 + i; break; }
       const ok = draw(i, c);
       b.present(i, c, ok);
-      if (!ok) { g.close(c); canvases[slot] = 0; }
+      if (!ok) { g.close(c); slots[slot].canvas = null; }
     }
     delay = b.get("delay");
   }
   const result = b.finish();
   while (count > 0) {
     count--;
-    const w: view.Window = { id: windows[count as usize] };
-    const c: g.Canvas = { id: canvases[count as usize], owner: windows[count as usize] };
-    if (c.id != 0) { g.close(c); }
-    view.close(w);
+    const slot = slots[count as usize];
+    const c = slot.canvas;
+    if (c != null) { g.close(c); }
+    view.close(slot.window);
   }
   if (code != 0) { return code; }
   return result;

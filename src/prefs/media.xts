@@ -6,31 +6,35 @@ import * as s from "./parts";
 import * as guide from "./guide";
 import * as control from "../controls";
 
+fn adapters(p: u.Ui): void {
+  s.toggle(p, "desktop", "桌面播放器适配", 148);
+  s.detail(p, "使用 AIMP、已运行的 iTunes、播放器标题和辅助功能接口。关闭后只保留系统会话与已启用的接口。", 180);
+  s.toggle(p, "other", "允许手动选择浏览器和其他媒体会话", 232);
+  s.detail(p, "自动跟随仅匹配音乐播放器。选择浏览器后，标题也可能用于已开启的在线歌词查询。", 264);
+  s.toggle(p, "beefweb", "foobar2000 · BeefWeb", 317);
+  s.detail(p, "在播放器中安装并开启 BeefWeb 组件，地址为 127.0.0.1 端口 8880。", 349);
+  s.toggle(p, "lx", "洛雪音乐 · OpenAPI", 401);
+  s.detail(p, "先在洛雪设置中开启本机服务，使用默认端口 23330。", 433);
+  s.rule(p, 461);
+  s.toggle(p, "notify", "切换歌曲时显示系统通知", 503);
+  s.detail(p, "通知包含歌名与歌手，专注和全屏时自动静默。", 535);
+  u.chip(p, "refresh", 0, "重新连接", 690, 565, 112, 33, false);
+}
+
 export fn sources(p: u.Ui): void {
+  const tab = b.get("subPage");
   s.header(p, "播放器", 94);
-  u.chip(p, "subPage", 0, "选择来源", 310, 76, 92, 32, b.get("subPage") == 0);
-  u.chip(p, "subPage", 6, "QQ 音乐", 410, 76, 92, 32, b.get("subPage") == 6);
-  u.chip(p, "subPage", 1, "连接选项", 510, 76, 92, 32, b.get("subPage") == 1);
-  u.chip(p, "subPage", 2, "Spotify", 610, 76, 92, 32, b.get("subPage") == 2);
-  u.chip(p, "subPage", 3, "连接指引", 710, 76, 92, 32, b.get("subPage") >= 3 && b.get("subPage") <= 5);
-  if (b.get("subPage") == 6) { qqMusic(p); return; }
-  if (b.get("subPage") >= 3) { guide.details(p, b.get("subPage")); return; }
-  if (b.get("subPage") == 2) { spotify(p); return; }
-  if (b.get("subPage") == 1) {
-    s.toggle(p, "desktop", "桌面播放器适配", 148);
-    s.detail(p, "使用 AIMP、已运行的 iTunes、播放器标题和辅助功能接口。关闭后只保留系统会话与已启用的接口。", 180);
-    s.toggle(p, "other", "允许手动选择浏览器和其他媒体会话", 232);
-    s.detail(p, "自动跟随仅匹配音乐播放器。选择浏览器后，标题也可能用于已开启的在线歌词查询。", 264);
-    s.toggle(p, "beefweb", "foobar2000 · BeefWeb", 317);
-    s.detail(p, "在播放器中安装并开启 BeefWeb 组件，地址为 127.0.0.1 端口 8880。", 349);
-    s.toggle(p, "lx", "洛雪音乐 · OpenAPI", 401);
-    s.detail(p, "先在洛雪设置中开启本机服务，使用默认端口 23330。", 433);
-    s.rule(p, 461);
-    s.toggle(p, "notify", "切换歌曲时显示系统通知", 503);
-    s.detail(p, "通知包含歌名与歌手，专注和全屏时自动静默。", 535);
-    u.chip(p, "refresh", 0, "重新连接", 690, 565, 112, 33, false);
-    return;
+  u.chip(p, "subPage", 0, "选择来源", 310, 76, 92, 32, tab == 0);
+  u.chip(p, "subPage", 6, "QQ 音乐", 410, 76, 92, 32, tab == 6);
+  u.chip(p, "subPage", 1, "连接选项", 510, 76, 92, 32, tab == 1);
+  u.chip(p, "subPage", 2, "Spotify", 610, 76, 92, 32, tab == 2);
+  u.chip(p, "subPage", 3, "连接指引", 710, 76, 92, 32, tab >= 3 && tab <= 5);
+  switch (tab) {
+    case 1: { adapters(p); return; }
+    case 2: { spotify(p); return; }
+    case 6: { qqMusic(p); return; }
   }
+  if (tab >= 3) { guide.details(p, tab); return; }
   const total = b.get("sources");
   const first = b.get("sourcePage") * 5;
   if (b.flag("demo")) {
@@ -43,7 +47,7 @@ export fn sources(p: u.Ui): void {
   }
   if (total == 0) {
     g.rect(p.c, 232, 186, 570, 242, 16, 0, p.ink, 0.046);
-    u.glyph(p, icon.note(), 517, 250, 34, p.accent, 1);
+    u.glyph(p, icon.note, 517, 250, 34, p.accent, 1);
     u.label(p, b.str("status"), 248, 282, 538, 34, 16, 9, p.ink, 0.97);
     u.label(p, "在播放器中打开系统媒体控制（SMTC），再播放一首歌。", 248, 327, 538, 30, 13, 8, p.ink, 0.62);
     u.chip(p, "demo", 0, "试用静音演示", 450, 372, 134, 32, true);
@@ -58,10 +62,10 @@ export fn sources(p: u.Ui): void {
     if (selected) { a = 0.096; color = p.accent; }
     if (!b.flag("demo") && u.hit(p, "source", n, 232, y - 26, 570, 52)) { a = a + 0.07; }
     g.rect(p.c, 232, y - 26, 570, 52, 11, 0, color, a);
-    u.glyph(p, icon.note(), 258, y, 18, color, 0.89);
+    u.glyph(p, icon.note, 258, y, 18, color, 0.89);
     u.label(p, b.text("source", n), 284, y - 17, 219, 34, 14, 1, color, 1);
     if (playing) { u.label(p, "播放中", 598, y - 14, 93, 28, 12, 0, p.dim, 1); }
-    if (selected) { u.glyph(p, icon.check(), 775, y, 17, p.accent, 1); }
+    if (selected) { u.glyph(p, icon.check, 775, y, 17, p.accent, 1); }
   }
   s.rule(p, 499);
   if (b.flag("demo")) {
@@ -155,9 +159,9 @@ export fn audio(p: u.Ui): void {
       if (active) { color = p.accent; a = 0.14; }
       if (u.hit(p, "device", n, 232, y - 28, 570, 56)) { a = a + 0.06; }
       g.rect(p.c, 232, y - 28, 570, 56, 12, 0, color, a);
-      u.glyph(p, icon.volume(), 259, y, 17, color, 1);
+      u.glyph(p, icon.volume, 259, y, 17, color, 1);
       u.label(p, b.text("device", n), 287, y - 16, 449, 32, 14, 0, color, 1);
-      if (active) { u.glyph(p, icon.check(), 775, y, 17, color, 1); }
+      if (active) { u.glyph(p, icon.check, 775, y, 17, color, 1); }
     }
     if (count == 0) { s.detail(p, "未检测到可用输出设备", 218); }
     s.rule(p, 422);
@@ -181,11 +185,11 @@ export fn audio(p: u.Ui): void {
     if (playing) { a = 1; }
     u.label(p, b.text("mixName", n), 232, y - 14, 224, 28, 14, 0, p.ink, a);
     control.volume(p, 493, y, 224, volume, n, muted);
-    u.label(p, b.text("percent", volume), 745, y - 15, 57, 30, 14, 20, p.ink, 0.88);
+    u.label(p, volume.toString() + "%", 745, y - 15, 57, 30, 14, 20, p.ink, 0.88);
   }
   s.rule(p, 405);
   s.label(p, "每格滚轮调节", 450);
-  s.slider(p, 6, "wheel", 450, 1, 10, "percent");
+  s.slider(p, "wheel", 450);
   s.label(p, "频谱分析", 507);
   s.choices(p, "spectrum", 507, "关闭", "当前播放器", "系统混音", "");
   s.detail(p, "频谱只在播放时分析声音，不保存音频。系统混音包含其他应用的声音。", 557);

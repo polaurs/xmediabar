@@ -3,6 +3,7 @@ import * as u from "../ui";
 import * as b from "../host";
 import * as icon from "../icons";
 import * as time from "../timing";
+import * as ranges from "./ranges";
 
 export fn header(p: u.Ui, text: string, y: f32): void {
   u.label(p, text, 232, y - 12, 575, 24, 13, 1, p.accent, 1);
@@ -59,22 +60,30 @@ export fn choices(p: u.Ui, key: string, y: f32, a: string, other: string, c: str
   if (count > 2) { u.chip(p, key, 2, c, x + 2 * w, y - 16, w - 8, 32, selected == 2); }
   if (count > 3) { u.chip(p, key, 3, d, x + 3 * w, y - 16, w - 8, 32, selected == 3); }
 }
-export fn slider(p: u.Ui, id: i32, key: string, y: f32, low: i32, high: i32, unit: string): void {
+export fn slider(p: u.Ui, key: string, y: f32): void {
+  const id = ranges.indexOf(key);
+  if (id < 0) { return; }
+  const spec = ranges.items[id as usize];
   const value = b.get(key);
-  const ratio = time.ratio(value, low, high);
+  const ratio = time.ratio(value, spec.low, spec.high);
   const over = u.hit(p, "range", id, 494, y - 15, 208, 30);
   let knob: f32 = 6.8;
   if (over) { knob = 8.3; }
   g.rect(p.c, 494, y - 2, 208, 4, 2, 0, p.ink, 0.17);
   if (ratio > 0) { g.rect(p.c, 494, y - 2, 208 * ratio, 4, 2, 0, p.accent, 1); }
   g.oval(p.c, 494 + 208 * ratio, y, knob, knob, 0, p.accent, 1);
-  u.label(p, b.text(unit, value), 715, y - 14, 87, 28, 14, 16, p.ink, 0.88);
+  // A zero width means automatic sizing. Zero distance is still "0 px".
+  if (value == 0 && spec.low > 0 && spec.suffix == " px") {
+    u.label(p, "自动", 715, y - 14, 87, 28, 14, 16, p.ink, 0.88);
+  } else {
+    u.label(p, value.toString() + spec.suffix, 715, y - 14, 87, 28, 14, 16, p.ink, 0.88);
+  }
 }
 
 export fn pages(p: u.Ui, key: string, y: f32, total: i32, size: i32): void {
   if (total <= size) { return; }
   const page = b.get(key);
-  u.button(p, key, -1, icon.left(), 711, y, 13, 29, false, page > 0);
-  u.label(p, b.text("number", page + 1), 730, y - 13, 36, 26, 13, 13, p.ink, 0.85);
-  u.button(p, key, 1, icon.right(), 786, y, 13, 29, false, total > (page + 1) * size);
+  u.button(p, key, -1, icon.left, 711, y, 13, 29, false, page > 0);
+  u.label(p, (page + 1).toString(), 730, y - 13, 36, 26, 13, 13, p.ink, 0.85);
+  u.button(p, key, 1, icon.right, 786, y, 13, 29, false, total > (page + 1) * size);
 }

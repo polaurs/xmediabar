@@ -4,51 +4,36 @@ import * as b from "../host";
 import * as icon from "../icons";
 import * as s from "./parts";
 
-fn key(n: i32): string {
-  if (n == 0) { return "barCover"; }
-  if (n == 1) { return "barText"; }
-  if (n == 2) { return "barSpectrum"; }
-  if (n == 3) { return "barButtons"; }
-  if (n == 4) { return "barHeart"; }
-  if (n == 5) { return "barVolume"; }
-  return "barDevice";
-}
-
-fn title(n: i32): string {
-  if (n == 0) { return "专辑封面"; }
-  if (n == 1) { return "曲目与歌词"; }
-  if (n == 2) { return "实时频谱"; }
-  if (n == 3) { return "播放与切歌"; }
-  if (n == 4) { return "喜欢"; }
-  if (n == 5) { return "音量与静音"; }
-  return "切换输出设备";
-}
-
-fn symbol(n: i32): string {
-  if (n == 0) { return icon.picture(); }
-  if (n == 1) { return icon.lyrics(); }
-  if (n == 2) { return icon.note(); }
-  if (n == 3) { return icon.play(); }
-  if (n == 4) { return icon.heart(); }
-  if (n == 5) { return icon.volume(); }
-  return icon.speaker();
-}
+// Indexed by the component ID, not the current position in the list.
+type Component = { key: string; title: string; glyph: string; };
+const parts: Array<Component> = [
+  { key: "barCover", title: "专辑封面", glyph: icon.picture },
+  { key: "barText", title: "曲目与歌词", glyph: icon.lyrics },
+  { key: "barSpectrum", title: "实时频谱", glyph: icon.note },
+  { key: "barButtons", title: "播放与切歌", glyph: icon.play },
+  { key: "barHeart", title: "喜欢", glyph: icon.heart },
+  { key: "barVolume", title: "音量与静音", glyph: icon.volume },
+  { key: "barDevice", title: "切换输出设备", glyph: icon.speaker },
+];
 
 export fn components(p: u.Ui): void {
   s.header(p, "组件顺序", 140);
   u.chip(p, "componentReset", 0, "恢复默认", 690, 124, 112, 32, false);
   s.detail(p, "列表从上到下对应胶囊从左到右。可用空间不足时，自动精简内容。", 178);
-  for (let i: i32 = 0; i < 7; i++) {
-    const item = b.at("component", i);
+  const count = parts.length as i32;
+  for (let i: i32 = 0; i < count; i++) {
+    let id = b.at("component", i);
+    if (id < 0 || id >= count) { id = count - 1; }
+    const item = parts[id as usize];
     const y = 224 + (i as f32) * 45;
-    const enabled = b.flag(key(item));
+    const enabled = b.flag(item.key);
     g.rect(p.c, 232, y - 19, 570, 38, 10, 0, p.ink, 0.039);
     let color = p.dim;
     if (enabled) { color = p.accent; }
-    u.glyph(p, symbol(item), 256, y, 15, color, 1);
-    s.toggleAt(p, key(item), title(item), 286, y, 386);
-    u.button(p, "componentUp", i, icon.up(), 726, y, 13, 30, false, i > 0);
-    u.button(p, "componentDown", i, icon.down(), 773, y, 13, 30, false, i < 6);
+    u.glyph(p, item.glyph, 256, y, 15, color, 1);
+    s.toggleAt(p, item.key, item.title, 286, y, 386);
+    u.button(p, "componentUp", i, icon.up, 726, y, 13, 30, false, i > 0);
+    u.button(p, "componentDown", i, icon.down, 773, y, 13, 30, false, i + 1 < count);
   }
   s.toggle(p, "hoverButtons", "仅在鼠标悬停时显示操作按钮", 551);
   s.detail(p, "频谱还需要在「声音」中开启。没有活动会话时，胶囊会显示连接状态。", 591);
@@ -58,9 +43,9 @@ export fn style(p: u.Ui): void {
   s.label(p, "封面形状", 148);
   s.choices(p, "barShape", 148, "唱片", "圆角方形", "方形", "");
   s.label(p, "封面大小", 198);
-  s.slider(p, 7, "barArtSize", 198, 55, 120, "percent");
+  s.slider(p, "barArtSize", 198);
   s.label(p, "唱片旋转一周", 248);
-  s.slider(p, 8, "spinSeconds", 248, 3, 90, "seconds");
+  s.slider(p, "spinSeconds", 248);
   s.label(p, "双行歌词", 298);
   s.choices(p, "barSecond", 298, "翻译优先", "下一句", "歌名与歌词", "");
   s.pair(p, "barItalic", "歌词斜体", "followSystem", "跟随 Windows 风格", 348);
@@ -72,22 +57,19 @@ export fn style(p: u.Ui): void {
   s.detail(p, "选择「下一句」后，在「外观」同时开启歌词与双行显示，换句时可向上滚动。", 584);
 }
 
-fn actionName(n: i32): string {
-  if (n == 0) { return "展开面板"; }
-  if (n == 1) { return "专注模式"; }
-  if (n == 2) { return "播放或暂停"; }
-  if (n == 3) { return "打开设置"; }
-  if (n == 4) { return "桌面卡片"; }
-  if (n == 5) { return "切换喜欢"; }
-  return "无操作";
-}
+const actionNames: Array<string> = [
+  "展开面板", "专注模式", "播放或暂停", "打开设置", "桌面卡片", "切换喜欢", "无操作",
+];
 
 fn action(p: u.Ui, title: string, field: string, y: f32): void {
   s.label(p, title, y);
+  const count = actionNames.length as i32;
   const n = b.get(field);
-  u.button(p, field, (n + 6) % 7, icon.left(), 578, y, 14, 31, false, true);
-  u.chip(p, field, (n + 1) % 7, actionName(n), 605, y - 16, 147, 32, true);
-  u.button(p, field, (n + 1) % 7, icon.right(), 783, y, 14, 31, false, true);
+  let label = actionNames[actionNames.length - 1];
+  if (n >= 0 && n < count) { label = actionNames[n as usize]; }
+  u.button(p, field, (n + count - 1) % count, icon.left, 578, y, 14, 31, false, true);
+  u.chip(p, field, (n + 1) % count, label, 605, y - 16, 147, 32, true);
+  u.button(p, field, (n + 1) % count, icon.right, 783, y, 14, 31, false, true);
 }
 
 export fn gestures(p: u.Ui): void {

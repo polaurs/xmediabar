@@ -10,8 +10,9 @@ import * as accents from "./scenes/accents";
 
 fn gallery(p: u.Ui): void {
   const page = b.get("galleryPage");
+  const photo = scenes.count as i32;
   let active = b.get("scene");
-  if (b.flag("photoActive")) { active = 29; }
+  if (b.flag("photoActive")) { active = photo; }
   const margin = p.w * 0.056;
   const width = p.w - 2 * margin;
   const top = u.min(166, p.h * 0.2);
@@ -26,21 +27,22 @@ fn gallery(p: u.Ui): void {
   g.gradient(p.c, 0, 0, p.w, p.h, 0, u.mix(p.base, p.tone, 0.12), p.base, 1, false);
   u.label(p, "光影画廊", margin, top - 91, width, 43, 27, 1, p.ink, 1);
   u.label(p, "选择背景   /   滚轮翻页   /   Esc 返回", margin, top - 49, width, 28, 13, 0, p.ink, 0.63);
-  u.button(p, "gallery", 0, icon.close(), p.w - margin - 16, top - 66, 18, 38, false, true);
-  for (let i: i32 = 0; i < 10; i++) {
-    const scene = page * 10 + i;
+  u.button(p, "gallery", 0, icon.close, p.w - margin - 16, top - 66, 18, 38, false, true);
+  for (let i: i32 = 0; i < scenes.pageSize; i++) {
+    const scene = page * scenes.pageSize + i;
+    if (scene > photo) { break; }
     const x = margin + ((i % cols) as f32) * (tileW + gap);
     const y = top + ((i / cols) as f32) * tileH;
-    if (scene == 29) {
+    if (scene == photo) {
       if (b.background(p.c)) {
         g.image(p.c, 1, x, y, tileW, h, 12, 0, 1);
         const hover = u.hit(p, "choosePhoto", 0, x, y, tileW, h + 32);
-        if (hover || active == 29) { g.rect(p.c, x, y, tileW, h, 12, 2, p.accent, 0.96); }
+        if (hover || active == photo) { g.rect(p.c, x, y, tileW, h, 12, 2, p.accent, 0.96); }
       } else {
         let alpha: f32 = 0.05;
         if (u.hit(p, "photoPick", 0, x, y, tileW, h + 32)) { alpha = 0.12; }
         g.rect(p.c, x, y, tileW, h, 12, 0, p.ink, alpha);
-        u.glyph(p, icon.add(), x + tileW / 2, y + h / 2, 21, p.accent, 0.87);
+        u.glyph(p, icon.add, x + tileW / 2, y + h / 2, 21, p.accent, 0.87);
       }
       u.label(p, "本机图片", x, y + h + 3, tileW, 26, 13, 0, p.ink, 0.93);
       continue;
@@ -61,17 +63,18 @@ fn gallery(p: u.Ui): void {
       thickness = 2;
       color = p.accent;
       g.oval(p.c, x + tileW - 20, y + 20, 12, 12, 0, p.accent, 1);
-      u.glyph(p, icon.check(), x + tileW - 20, y + 20, 13, p.base, 1);
+      u.glyph(p, icon.check, x + tileW - 20, y + 20, 13, p.base, 1);
     }
     g.rect(p.c, x, y, tileW, h, 12, thickness, color, a);
     u.label(p, scenes.name(scene), x, y + h + 3, tileW, 26, 13, 0, color, 0.91);
   }
   const y = p.h - bottom * 0.56;
   u.chip(p, "photoPick", 0, "选择本机图片", margin, y - 16, 121, 32, false);
-  u.button(p, "scenes", -1, icon.left(), p.w / 2 - 69, y, 15, 34, false, true);
-  u.button(p, "scenes", 1, icon.right(), p.w / 2 + 69, y, 15, 34, false, true);
-  for (let n: i32 = 0; n < 3; n++) {
-    const x = p.w / 2 + ((n as f32) - 1) * 20;
+  u.button(p, "scenes", -1, icon.left, p.w / 2 - 69, y, 15, 34, false, true);
+  u.button(p, "scenes", 1, icon.right, p.w / 2 + 69, y, 15, 34, false, true);
+  const pages = scenes.pages();
+  for (let n: i32 = 0; n < pages; n++) {
+    const x = p.w / 2 + ((n as f32) - ((pages - 1) as f32) / 2) * 20;
     if (n == page) { g.rect(p.c, x - 7, y - 3, 14, 6, 3, 0, p.accent, 1); }
     else { g.oval(p.c, x, y, 3, 3, 0, p.ink, 0.25); }
     b.hit(p.id, x - 10, y - 15, 20, 30, "scenes", n - page);
@@ -83,18 +86,18 @@ fn topBar(p: u.Ui): void {
   const x = u.max(32, p.w * 0.044);
   const y: f32 = 39;
   if (b.flag("capturing")) { u.spectrum(p, x, y, 26, 29, 7, 1); }
-  else { u.glyph(p, icon.note(), x + 13, y, 18, p.accent, 1); }
+  else { u.glyph(p, icon.note, x + 13, y, 18, p.accent, 1); }
   u.label(p, b.str("player"), x + 40, y - 15, p.w * 0.25, 30, 14, 1, p.ink, 0.91);
   if (b.flag("focusClock")) { u.label(p, b.str("clock"), 0, y - 15, p.w, 30, 16, 13, p.ink, 0.84); }
   if (b.get("screens") > 1) {
-    u.button(p, "focusMonitor", 0, icon.screen(), p.w - x - 190, y, 17, 36, false, true);
+    u.button(p, "focusMonitor", 0, icon.screen, p.w - x - 190, y, 17, 36, false, true);
   }
-  u.button(p, "settings", 4, icon.gear(), p.w - x - 145, y, 18, 36, false, true);
-  u.button(p, "minimize", 0, icon.mini(), p.w - x - 100, y, 16, 36, false, true);
-  let symbol = icon.full();
-  if (b.flag("fullscreen")) { symbol = icon.restore(); }
+  u.button(p, "settings", 4, icon.gear, p.w - x - 145, y, 18, 36, false, true);
+  u.button(p, "minimize", 0, icon.mini, p.w - x - 100, y, 16, 36, false, true);
+  let symbol = icon.full;
+  if (b.flag("fullscreen")) { symbol = icon.restore; }
   u.button(p, "fullscreen", 0, symbol, p.w - x - 55, y, 16, 36, false, true);
-  u.button(p, "close", 0, icon.close(), p.w - x - 10, y, 16, 36, false, true);
+  u.button(p, "close", 0, icon.close, p.w - x - 10, y, 16, 36, false, true);
 }
 
 fn bottomBar(p: u.Ui): void {
@@ -108,21 +111,21 @@ fn bottomBar(p: u.Ui): void {
     if (u.hit(p, "gallery", 0, l - 7, y - 18, 127, 36)) {
       g.rect(p.c, l - 7, y - 18, 127, 36, 10, 0, p.ink, 0.11);
     }
-    u.glyph(p, icon.picture(), l + 11, y, 18, p.ink, 0.87);
+    u.glyph(p, icon.picture, l + 11, y, 18, p.ink, 0.87);
     let name = scenes.name(b.get("scene"));
     if (b.flag("photoActive")) { name = "本机图片"; }
     u.label(p, name, l + 32, y - 15, 86, 30, 14, 0, p.ink, 0.93);
-    u.button(p, "nextScene", 1, icon.right(), l + 128, y, 13, 30, false, true);
-    u.button(p, "focusLyrics", -10000, icon.lyrics(), p.w - l - 174, y, 18, 34, b.flag("focusLyrics"), true);
+    u.button(p, "nextScene", 1, icon.right, l + 128, y, 13, 30, false, true);
+    u.button(p, "focusLyrics", -10000, icon.lyrics, p.w - l - 174, y, 18, 34, b.flag("focusLyrics"), true);
     control.volume(p, p.w - l - 123, y, 98, b.get("volume"), -1, b.flag("muted"));
   } else {
-    u.button(p, "gallery", 0, icon.picture(), l + 15, y, 20, 36, false, true);
-    u.button(p, "focusLyrics", -10000, icon.lyrics(), p.w - l - 15, y, 18, 36, b.flag("focusLyrics"), true);
+    u.button(p, "gallery", 0, icon.picture, l + 15, y, 20, 36, false, true);
+    u.button(p, "focusLyrics", -10000, icon.lyrics, p.w - l - 15, y, 18, 36, b.flag("focusLyrics"), true);
   }
   if (b.flag("volumeShown")) {
     g.rect(p.c, p.w / 2 - 59, 23, 118, 33, 16, 0, p.base, 1);
     u.glyph(p, control.speakerIcon(), p.w / 2 - 33, 39, 16, p.accent, 1);
-    u.label(p, b.str("volume"), p.w / 2 - 17, 22, 60, 34, 15, 13, p.ink, 1);
+    control.volumeLabel(p, "—", p.w / 2 - 17, 22, 60, 34, 15, 13, p.ink, 1);
   }
 }
 

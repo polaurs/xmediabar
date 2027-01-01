@@ -12,14 +12,16 @@ export type Layout = {
 };
 
 export fn extent(l: Layout, component: i32): f32 {
-  if (component == 0) { return l.art; }
-  if (component == 1) { return l.text; }
-  if (component == 2) { return l.spectrum; }
-  if (component == 3) { return l.buttons; }
-  if (component == 4) { return l.heart; }
-  if (component == 5) { return l.volume; }
-  if (component == 6) { return l.devices; }
-  return 0;
+  switch (component) {
+    case 0: { return l.art; }
+    case 1: { return l.text; }
+    case 2: { return l.spectrum; }
+    case 3: { return l.buttons; }
+    case 4: { return l.heart; }
+    case 5: { return l.volume; }
+    case 6: { return l.devices; }
+    default: { return 0; }
+  }
 }
 
 export fn arrange(w: f32, h: f32, scale: i32, flags: i32): Layout {

@@ -58,26 +58,26 @@ fn toolbar(p: u.Ui, card: boolean): void {
     g.rect(p.c, 22, 18, 180, 32, 10, 0, p.ink, 0.08);
   }
   if (b.flag("capturing")) { u.spectrum(p, 31, y, 20, 22, 5, 1); }
-  else { u.glyph(p, icon.note(), 40, y, 16, p.accent, 1); }
+  else { u.glyph(p, icon.note, 40, y, 16, p.accent, 1); }
   u.label(p, b.str("player"), 60, y - 13, 123, 26, 12, 1, p.ink, 0.86);
   const arrow = u.min(128, g.measure(p.c, b.str("player"), 12, 1) + 11);
-  u.glyph(p, icon.down(), 60 + arrow, y, 10, p.ink, 0.6);
+  u.glyph(p, icon.down, 60 + arrow, y, 10, p.ink, 0.6);
   if (card) {
-    u.button(p, "settings", 0, icon.gear(), p.w - 138, y, 15, 30, false, true);
-    u.button(p, "compact", 0, icon.mini(), p.w - 104, y, 15, 30, false, true);
-    let pin = icon.pin();
-    if (b.flag("pin")) { pin = icon.pinned(); }
+    u.button(p, "settings", 0, icon.gear, p.w - 138, y, 15, 30, false, true);
+    u.button(p, "compact", 0, icon.mini, p.w - 104, y, 15, 30, false, true);
+    let pin = icon.pin;
+    if (b.flag("pin")) { pin = icon.pinned; }
     u.button(p, "pin", 0, pin, p.w - 70, y, 15, 30, b.flag("pin"), true);
-    u.button(p, "close", 0, icon.close(), p.w - 36, y, 14, 30, false, true);
+    u.button(p, "close", 0, icon.close, p.w - 36, y, 14, 30, false, true);
   } else {
-    if (b.flag("panelLock")) { u.button(p, "drag", 0, icon.move(), p.w - 179, y, 14, 29, false, true); }
-    else { u.button(p, "panelCompact", -10000, icon.mini(), p.w - 179, y, 14, 29, false, true); }
-    u.button(p, "settings", 0, icon.gear(), p.w - 142, y, 16, 32, false, true);
-    u.button(p, "card", 0, icon.card(), p.w - 106, y, 16, 32, b.flag("card"), true);
-    let pin = icon.pin();
-    if (b.flag("panelLock")) { pin = icon.pinned(); }
+    if (b.flag("panelLock")) { u.button(p, "drag", 0, icon.move, p.w - 179, y, 14, 29, false, true); }
+    else { u.button(p, "panelCompact", -10000, icon.mini, p.w - 179, y, 14, 29, false, true); }
+    u.button(p, "settings", 0, icon.gear, p.w - 142, y, 16, 32, false, true);
+    u.button(p, "card", 0, icon.card, p.w - 106, y, 16, 32, b.flag("card"), true);
+    let pin = icon.pin;
+    if (b.flag("panelLock")) { pin = icon.pinned; }
     u.button(p, "panelLock", 0, pin, p.w - 70, y, 16, 32, b.flag("panelLock"), true);
-    u.button(p, "close", 0, icon.down(), p.w - 34, y, 16, 32, false, true);
+    u.button(p, "close", 0, icon.down, p.w - 34, y, 16, 32, false, true);
   }
 }
 
@@ -99,7 +99,7 @@ fn header(p: u.Ui, card: boolean): void {
     u.art(p, 31, top, size, radius, spin);
     if (u.hit(p, "art", 0, 31, top, size, size)) {
       g.rect(p.c, 31, top, size, size, radius, 0, p.base, 0.38);
-      u.glyph(p, icon.full(), 31 + size / 2, y, 24, p.ink, 1);
+      u.glyph(p, icon.full, 31 + size / 2, y, 24, p.ink, 1);
     }
   }
   let titleSize: f32 = 23;
@@ -122,27 +122,27 @@ fn compact(p: u.Ui): void {
   if ((card || b.flag("panelLyrics")) && b.str("line").length > 0) { lyric.current(p, x, 51, 340 - x, 26, 14, 0); }
   else { u.media(p, u.artist(), x, 51, 340 - x, 26, 13, 0, p.ink, 0.8); }
   if (card) {
-    u.button(p, "compact", 0, icon.restore(), 276, 34, 15, 29, false, true);
-    u.button(p, "pin", 0, icon.pin(), 310, 34, 15, 29, b.flag("pin"), true);
+    u.button(p, "compact", 0, icon.restore, 276, 34, 15, 29, false, true);
+    u.button(p, "pin", 0, icon.pin, 310, 34, 15, 29, b.flag("pin"), true);
   } else {
-    u.button(p, "panelCompact", -10000, icon.restore(), 276, 34, 15, 29, false, true);
-    u.button(p, "panelLock", 0, icon.pin(), 310, 34, 15, 29, b.flag("panelLock"), true);
+    u.button(p, "panelCompact", -10000, icon.restore, 276, 34, 15, 29, false, true);
+    u.button(p, "panelLock", 0, icon.pin, 310, 34, 15, 29, b.flag("panelLock"), true);
   }
-  u.button(p, "close", 0, icon.close(), 344, 34, 13, 29, false, true);
+  u.button(p, "close", 0, icon.close, 344, 34, 13, 29, false, true);
   control.progress(p, 23, 97, p.w - 46, false);
   u.label(p, b.str("elapsed"), 23, 105, 59, 26, 12, 4, p.ink, 0.72);
   control.small(p, p.w / 2, 119, 35);
-  u.button(p, "settings", 0, icon.gear(), 342, 119, 15, 26, false, true);
+  u.button(p, "settings", 0, icon.gear, 342, 119, 15, 26, false, true);
   control.heart(p, 296, 119);
 }
 
 fn footer(p: u.Ui): void {
   const y = p.h - 47;
   control.volume(p, 42, y, 90, b.get("volume"), -1, b.flag("muted"));
-  if (b.flag("volumeShown")) { u.label(p, b.str("volume"), 163, y - 11, 54, 22, 12, 4, p.ink, 0.9); }
-  u.button(p, "settings", 2, icon.lyrics(), p.w - 123, y, 17, 32, false, true);
-  u.button(p, "settings", 3, icon.speaker(), p.w - 82, y, 17, 32, false, true);
-  u.button(p, "art", 0, icon.full(), p.w - 41, y, 17, 32, false, true);
+  if (b.flag("volumeShown")) { control.volumeLabel(p, "—", 163, y - 11, 54, 22, 12, 4, p.ink, 0.9); }
+  u.button(p, "settings", 2, icon.lyrics, p.w - 123, y, 17, 32, false, true);
+  u.button(p, "settings", 3, icon.speaker, p.w - 82, y, 17, 32, false, true);
+  u.button(p, "art", 0, icon.full, p.w - 41, y, 17, 32, false, true);
 }
 
 export fn draw(p: u.Ui): void {

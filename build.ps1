@@ -1,12 +1,13 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param(
-    [ValidateSet('build','test','stress','package','run','demo','probe','integration','preview-test')]
+    [ValidateSet('build','test','measure','stress','package','run','demo','probe','integration','preview-test')]
     [string]$Action = 'build',
     [string]$Compiler = 'xtsc',
     [string]$Toolchain,
     [string]$UpdateBase='',
-    [switch]$Rebuild
+    [switch]$Rebuild,
+    [switch]$WholeProgram
 )
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'XMediaBar requires Windows x64 and a 64-bit PowerShell.' }
@@ -15,25 +16,25 @@ $oldInclude = $env:INCLUDE
 $oldLib = $env:LIB
 try {
     . ./tools/Toolchain.ps1
-    $tc = Get-NativeToolchain
+    . ./tools/Build-Cache.ps1
     $compilerFile = Get-Item -LiteralPath (Get-Command $Compiler -CommandType Application).Source
     if ($compilerFile.LinkType) { $compilerFile = $compilerFile.ResolveLinkTarget($true) }
     if (!$Toolchain) { $Toolchain = Join-Path $compilerFile.Directory.Parent.FullName 'toolchain' }
-    $libDir = Join-Path (Resolve-Path -LiteralPath $Toolchain) 'x86_64-w64-mingw32/lib'
     $dep = (Get-Content -Raw ./xts.json | ConvertFrom-Json).dependencies.xframe
     $frameRoot = (Resolve-Path -LiteralPath $dep.path).Path
     $frameVersion = (Get-Content -Raw -LiteralPath "$frameRoot/VERSION").Trim()
     if ($frameVersion -ne $dep.version) { throw "XFrame $($dep.version) required, found $frameVersion" }
-    $packages = (& $compilerFile.FullName --help | Out-String).Contains('--locked')
-    if ($packages) {
-        Invoke-XmbTool $compilerFile.FullName @('lock','--check')
-        $entry = 'src/main.xts'
-        Write-Host 'XTS packages: locked XFrame exports and native dependencies'
-    } else {
-        . ./tools/LegacyXts.ps1
-        $entry = Get-XmbLegacyEntry $PSScriptRoot $frameRoot
-        Write-Host 'XTS legacy compiler: relative imports generated in build/legacy-xts'
+    # --version does not distinguish bootstrap revisions. Check the lock
+    # and one small module that uses v116 switch before compiling the host.
+    $check = & $compilerFile.FullName src/bar_layout.xts --locked --check --json
+    if ($LASTEXITCODE -ne 0) {
+        $report = $check | ConvertFrom-Json -ErrorAction SilentlyContinue
+        foreach ($d in $report.diagnostics | Select-Object -First 5) {
+            Write-Host "$($d.path)($($d.line),$($d.column)) $($d.code) $($d.message)"
+        }
+        throw 'XTS check failed. Use xtsc Windows v116 or later and verify xts.lock with xtsc lock --check.'
     }
+    $tc = Get-NativeToolchain
     $flags = Get-XmbCompileFlags
     $libraries = Get-XmbSystemLibraries
     $version = (Get-Content -Raw ./VERSION).Trim()
@@ -41,48 +42,71 @@ try {
     [void][IO.Directory]::CreateDirectory("$PSScriptRoot/build/obj")
     . ./tools/Build-Config.ps1
     Write-XmbConfig $version $UpdateBase "$pwd/build/xmb_build.h"
-    $buildKey = "$($tc.Tools) $($tc.Sdk) $flags $version $UpdateBase".Trim()
-    $keyFile = 'build/obj/toolchain.txt'
-    $force = $Rebuild -or !(Test-Path $keyFile) -or (Get-Content $keyFile -Raw).Trim() -ne $buildKey
-    $latestHeader = (Get-ChildItem -Path src/native/*.hpp,tools/Toolchain.ps1 | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
-    $native = Get-ChildItem -Path src/native/*.cpp
+    $convert = Join-Path (Split-Path -Parent $tc.Link) 'cvtres.exe'
+    $toolKey = Get-XmbBuildKey @($tc.Cl,$tc.Link,'tools/Toolchain.ps1') @(
+        $tc.Tools,$tc.Sdk,$env:INCLUDE,$env:LIB,$env:CL,$env:_CL_,$env:LINK,$env:_LINK_)
+    $headers = (Get-ChildItem -Path src/native/*.hpp).FullName
+    $nativeKey = Get-XmbBuildKey ($headers + 'build/xmb_build.h') (@($toolKey) + $flags)
     $objects = @()
     $pending = @()
-    foreach ($source in $native) {
+    $keys = @{}
+    foreach ($source in Get-ChildItem -Path src/native/*.cpp) {
         $object = "build/obj/$($source.BaseName).obj"
         $objects += $object
-        if ($force -or !(Test-Path $object) -or (Get-Item $object).LastWriteTimeUtc -lt $latestHeader -or
-            (Get-Item $object).LastWriteTimeUtc -lt $source.LastWriteTimeUtc) {
+        $key = Get-XmbBuildKey @($source.FullName) @($nativeKey)
+        if ($Rebuild -or !(Test-XmbBuildOutput $key @($object))) {
             $pending += $source.FullName
+            $keys[$object] = $key
         }
     }
     if ($pending.Count) {
         Invoke-XmbTool $tc.Cl ($flags + @('/c','/MP4','/Fo:build\obj\') + $pending)
-        Set-Content -LiteralPath $keyFile -Value $buildKey -Encoding utf8NoBOM
+        foreach ($object in $keys.Keys) { Save-XmbBuildOutput $keys[$object] @($object) }
     }
     $linkOptions = @('/NOLOGO','/DLL','/MACHINE:X64','/OPT:REF','/OPT:ICF','/OUT:build/xmbhost.dll','/IMPLIB:build/xmbhost.lib')
-    Invoke-XmbTool $tc.Link ($linkOptions + $objects + $libraries)
-    ./tools/New-Icon.ps1
-    Invoke-XmbTool $tc.Rc @('/nologo','/Ibuild','/fo','build/link.res','resources/link.rc')
-    Invoke-XmbTool $tc.Cl ($flags + @('src/link/main.cpp','/Fo:build/link.obj','/Fe:build/XMBLink.exe','build/link.res',
-        '/link','/SUBSYSTEM:WINDOWS','shell32.lib','advapi32.lib','wtsapi32.lib'))
-    Invoke-XmbTool $tc.Rc @('/nologo','/Ibuild','/fo','build/app.res','resources/app.rc')
-    $convert = Join-Path (Split-Path -Parent $tc.Link) 'cvtres.exe'
-    Invoke-XmbTool $convert @('/NOLOGO','/MACHINE:X64','/OUT:build/xmb_resource.obj','build/app.res')
-    $xtsFlags = @($entry,'--no-cache','--release','--link','build/xmb_resource.obj','--link','build/xmbhost.lib')
-    if ($packages) { $xtsFlags += '--locked' }
-    else {
-        $xtsFlags += @('--link', "$frameRoot/src/win/graphics.c")
-        foreach ($name in 'd2d1','dwrite','gdi32') {
-            $xtsFlags += @('--link', (Resolve-Path -LiteralPath "$libDir/lib$name.a").Path)
-        }
+    $hostKey = Get-XmbBuildKey $objects (@($toolKey) + $linkOptions + $libraries)
+    Invoke-XmbBuildStep $hostKey @('build/xmbhost.dll','build/xmbhost.lib') {
+        Invoke-XmbTool $tc.Link ($linkOptions + $objects + $libraries)
+    } -Force:$Rebuild
+
+    $iconKey = Get-XmbBuildKey @('tools/New-Icon.ps1')
+    Invoke-XmbBuildStep $iconKey @('build/app.ico') { ./tools/New-Icon.ps1 } -Force:$Rebuild
+    $rcKey = Get-XmbBuildKey @($tc.Rc,'build/xmb_build.h','build/app.ico') @($tc.Sdk,$env:INCLUDE)
+    $linkFlags = $flags + @('src/link/main.cpp','/Fo:build/link.obj','/Fe:build/XMBLink.exe','build/link.res',
+        '/link','/SUBSYSTEM:WINDOWS','shell32.lib','advapi32.lib','wtsapi32.lib')
+    $helperKey = Get-XmbBuildKey @('src/link/main.cpp','src/native/player_link.hpp','resources/link.rc') (@($toolKey,$rcKey) + $linkFlags)
+    Invoke-XmbBuildStep $helperKey @('build/XMBLink.exe') {
+        Invoke-XmbTool $tc.Rc @('/nologo','/Ibuild','/fo','build/link.res','resources/link.rc')
+        Invoke-XmbTool $tc.Cl $linkFlags
+    } -Force:$Rebuild
+    $resourceKey = Get-XmbBuildKey @($convert,'resources/app.rc','resources/app.manifest') @($rcKey)
+    Invoke-XmbBuildStep $resourceKey @('build/xmb_resource.obj') {
+        Invoke-XmbTool $tc.Rc @('/nologo','/Ibuild','/fo','build/app.res','resources/app.rc')
+        Invoke-XmbTool $convert @('/NOLOGO','/MACHINE:X64','/OUT:build/xmb_resource.obj','build/app.res')
+    } -Force:$Rebuild
+
+    $xtsFlags = @('src/main.xts','--locked','--release','--link','build/xmb_resource.obj','--link','build/xmbhost.lib')
+    if (!$WholeProgram -and $Action -ne 'package') {
+        $xtsFlags += '--incremental'
+        if ($Rebuild -or $Action -eq 'measure') { $xtsFlags += '--no-cache' }
+        else { $xtsFlags += @('--cache-dir','build/xts-cache') }
+    } else { $xtsFlags += '--no-cache' }
+    if ($VerbosePreference -eq 'Continue') { $xtsFlags += '--verbose' }
+    if ($Action -eq 'measure') {
+        # Keep instrumented executables out of the portable and MSI inputs.
+        Invoke-XmbTool $compilerFile.FullName ($xtsFlags + @('--metrics','-o','build/XMediaBar.Metrics.exe'))
+        return
     }
     $console = './build/XMediaBar.Cli.exe'
     $gui = './build/XMediaBar.exe'
     Invoke-XmbTool $compilerFile.FullName ($xtsFlags + @('-o',$console))
-    Copy-Item -LiteralPath $console -Destination $gui -Force
-    Invoke-XmbTool $tc.Edit @('/NOLOGO','/SUBSYSTEM:WINDOWS',$gui)
+    $guiKey = Get-XmbBuildKey @($tc.Edit,$console) @('/SUBSYSTEM:WINDOWS')
+    Invoke-XmbBuildStep $guiKey @($gui) {
+        Copy-Item -LiteralPath $console -Destination $gui -Force
+        Invoke-XmbTool $tc.Edit @('/NOLOGO','/SUBSYSTEM:WINDOWS',$gui)
+    } -Force:$Rebuild
     if ($Action -in 'test','package') {
+        ./tests/build_cache.ps1
         & "$frameRoot/build.ps1" test -Compiler $compilerFile.FullName -Toolchain $Toolchain
         Invoke-XmbTool $compilerFile.FullName @('tests/timing.xts','--release','--no-alloc','--no-cache','-o','build/timing.exe')
         Invoke-XmbTool './build/timing.exe' @()

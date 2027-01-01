@@ -98,9 +98,9 @@ fn lowerBar(p: u.Ui): void {
   let right = p.w - 21;
   if (b.flag("barButtons") && b.flag("selected")) {
     if (p.w >= 276) {
-      u.button(p, "prev", 0, icon.previous(), p.w - 93, y, 14, 26, false, u.supports(2));
+      u.button(p, "prev", 0, icon.previous, p.w - 93, y, 14, 26, false, u.supports(2));
       playing(p, p.w - 59, y, 32);
-      u.button(p, "next", 0, icon.next(), p.w - 26, y, 14, 26, false, u.supports(4));
+      u.button(p, "next", 0, icon.next, p.w - 26, y, 14, 26, false, u.supports(4));
       right = p.w - 112;
     } else { playing(p, p.w - 34, y, 30); right = p.w - 58; }
   }
@@ -150,9 +150,9 @@ fn island(p: u.Ui, t: f32): void {
   if (t > 0.75 && b.flag("selected")) {
     u.label(p, b.str("elapsed"), 24, bottom - 12, 66, 24, 12, 4, p.ink, 0.73 * alpha);
     u.label(p, b.str("total"), p.w - 90, bottom - 12, 66, 24, 12, 20, p.ink, 0.73 * alpha);
-    u.button(p, "prev", 0, icon.previous(), middle - 53, bottom, 17, 31, false, u.supports(2));
+    u.button(p, "prev", 0, icon.previous, middle - 53, bottom, 17, 31, false, u.supports(2));
     playing(p, middle, bottom, 34);
-    u.button(p, "next", 0, icon.next(), middle + 53, bottom, 17, 31, false, u.supports(4));
+    u.button(p, "next", 0, icon.next, middle + 53, bottom, 17, 31, false, u.supports(4));
   } else if (t > 0.78) { u.chip(p, "settings", 1, "连接播放器", middle - 60, bottom - 15, 120, 30, true); }
 }
 
@@ -173,7 +173,7 @@ export fn draw(p: u.Ui): void {
     const w = p.w - 118;
     g.rect(p.c, 49, y - 2, w, 4, 2, 0, p.ink, 0.16);
     g.rect(p.c, 49, y - 2, w * (b.get("volume") as f32) / 100, 4, 2, 0, p.accent, 1);
-    u.label(p, b.str("volume"), p.w - 66, y - 15, 48, 30, 13, 21, p.ink, 1);
+    control.volumeLabel(p, "—", p.w - 66, y - 15, 48, 30, 13, 21, p.ink, 1);
     return;
   }
   if (top) { island(p, t); }

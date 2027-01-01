@@ -8,82 +8,76 @@ import * as text from "./prefs/text";
 import * as search from "./prefs/search";
 import * as overlays from "./prefs/overlays";
 
-fn name(id: i32): string {
-  if (id == 0) { return "胶囊与卡片"; }
-  if (id == 9) { return "悬浮与面板"; }
-  if (id == 1) { return "媒体源"; }
-  if (id == 2) { return "歌词"; }
-  if (id == 3) { return "声音"; }
-  if (id == 4) { return "专注模式"; }
-  if (id == 5) { return "游戏模式"; }
-  if (id == 6) { return "快捷键"; }
-  if (id == 7) { return "歌曲记录"; }
-  return "关于与更新";
-}
-fn symbol(id: i32): string {
-  if (id == 0) { return icon.card(); }
-  if (id == 9) { return icon.layout(); }
-  if (id == 1) { return icon.note(); }
-  if (id == 2) { return icon.lyrics(); }
-  if (id == 3) { return icon.volume(); }
-  if (id == 4) { return icon.picture(); }
-  if (id == 5) { return icon.games(); }
-  if (id == 6) { return icon.keyboard(); }
-  if (id == 7) { return icon.heart(); }
-  return icon.info();
-}
+// Menu order is independent of the stable IDs used by the host and search.
+type Page = { id: i32; title: string; glyph: string; };
+const pages: Array<Page> = [
+  { id: 0, title: "胶囊与卡片", glyph: icon.card },
+  { id: 9, title: "悬浮与面板", glyph: icon.layout },
+  { id: 1, title: "媒体源", glyph: icon.note },
+  { id: 2, title: "歌词", glyph: icon.lyrics },
+  { id: 3, title: "声音", glyph: icon.volume },
+  { id: 4, title: "专注模式", glyph: icon.picture },
+  { id: 5, title: "游戏模式", glyph: icon.games },
+  { id: 6, title: "快捷键", glyph: icon.keyboard },
+  { id: 7, title: "歌曲记录", glyph: icon.heart },
+  { id: 8, title: "关于与更新", glyph: icon.info },
+];
 
-fn menu(p: u.Ui, page: i32): void {
+fn menu(p: u.Ui, page: i32): string {
+  let title = pages[pages.length - 1].title;
   g.rect(p.c, 0, 0, 198, p.h, 0, 0, p.ink, 0.028);
   g.line(p.c, 197, 0, 197, p.h, 1, p.ink, 0.08);
   u.spectrum(p, 25, 42, 23, 29, 6, 1);
   u.label(p, "XMediaBar", 61, 23, 121, 38, 18, 5, p.ink, 0.97);
-  for (let n: i32 = 0; n < 10; n++) {
-    let i = n;
-    if (n == 1) { i = 9; }
-    if (n > 1) { i = n - 1; }
+  for (let n: usize = 0; n < pages.length; n++) {
+    const item = pages[n];
     let y = 97 + (n as f32) * 45;
     if (n >= 8) { y = y + 15; }
-    const active = i == page;
-    const over = u.hit(p, "page", i, 12, y - 20, 173, 40);
+    const active = item.id == page;
+    const over = u.hit(p, "page", item.id, 12, y - 20, 173, 40);
     let color = p.ink;
     let a: f32 = 0.76;
     if (active) {
+      title = item.title;
       color = p.accent;
       a = 1;
       g.rect(p.c, 12, y - 20, 173, 40, 11, 0, color, 0.113);
     } else if (over) { g.rect(p.c, 12, y - 20, 173, 40, 11, 0, color, 0.06); }
-    u.glyph(p, symbol(i), 38, y, 16, color, a);
-    u.label(p, name(i), 64, y - 15, 117, 30, 14, 0, color, a);
+    u.glyph(p, item.glyph, 38, y, 16, color, a);
+    u.label(p, item.title, 64, y - 15, 117, 30, 14, 0, color, a);
   }
   g.line(p.c, 24, 442, 173, 442, 1, p.ink, 0.084);
-  u.button(p, "quit", 0, icon.power(), 155, 589, 16, 32, false, true);
+  u.button(p, "quit", 0, icon.power, 155, 589, 16, 32, false, true);
   if (b.flag("demo")) { u.chip(p, "live", 0, "退出演示", 19, 572, 109, 34, true); }
   else { u.chip(p, "demo", 0, "静音演示", 19, 572, 109, 34, false); }
+  return title;
 }
 
 export fn draw(p: u.Ui): void {
   const page = b.get("page");
   g.gradient(p.c, 0, 0, p.w, p.h, 18, u.mix(p.base, p.tone, 0.055), p.base, 1, false);
   if (g.roundClip(p.c, 0, 0, p.w, p.h, 18)) {
-    menu(p, page);
-    let title = name(page);
+    let title = menu(p, page);
     if (b.flag("searchOpen")) { title = "搜索设置"; }
     u.label(p, title, 231, 22, 224, 38, 22, 1, p.ink, 1);
     search.field(p);
-    u.button(p, "minimize", 0, icon.mini(), 750, 38, 14, 32, false, true);
-    u.button(p, "close", 0, icon.close(), 795, 38, 15, 32, false, true);
+    u.button(p, "minimize", 0, icon.mini, 750, 38, 14, 32, false, true);
+    u.button(p, "close", 0, icon.close, 795, 38, 15, 32, false, true);
     if (b.flag("searchOpen")) { search.draw(p); }
-    else if (page == 0) { display.layout(p); }
-    else if (page == 1) { media.sources(p); }
-    else if (page == 2) { text.lyrics(p); }
-    else if (page == 3) { media.audio(p); }
-    else if (page == 4) { display.focus(p); }
-    else if (page == 5) { display.game(p); }
-    else if (page == 6) { display.keys(p); }
-    else if (page == 7) { text.library(p); }
-    else if (page == 9) { overlays.draw(p); }
-    else { text.about(p); }
+    else {
+      switch (page) {
+        case 0: { display.layout(p); }
+        case 1: { media.sources(p); }
+        case 2: { text.lyrics(p); }
+        case 3: { media.audio(p); }
+        case 4: { display.focus(p); }
+        case 5: { display.game(p); }
+        case 6: { display.keys(p); }
+        case 7: { text.library(p); }
+        case 9: { overlays.draw(p); }
+        default: { text.about(p); }
+      }
+    }
     u.toast(p, 595);
     g.popClip(p.c);
   }

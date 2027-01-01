@@ -32,7 +32,7 @@ fn water(p: u.Ui): void {
   }
   u.glyph(p, control.speakerIcon(), center, center, 16, p.ink, 1);
   if (p.w > 160) { u.label(p, b.str("player"), p.h, 0, p.w - p.h - 84, p.h, 13, 0, p.ink, 0.92); }
-  u.label(p, b.str("volume"), p.w - 79, 0, 62, p.h, 15, 21, p.ink, 1);
+  control.volumeLabel(p, "—", p.w - 79, 0, 62, p.h, 15, 21, p.ink, 1);
 }
 
 fn styleOf(base: u32): u32 {
@@ -133,23 +133,25 @@ fn mask(p: u.Ui, compact: boolean): i32 {
 fn element(p: u.Ui, kind: i32, x: f32, w: f32, compact: boolean): void {
   const mid = x + w / 2;
   const center = p.h / 2;
-  if (kind == 0) { art(p, x, w); }
-  if (kind == 1) {
-    tap(p, "barTapText", x, w);
-    words(p, x + 4, w - 8, compact);
+  switch (kind) {
+    case 0: { art(p, x, w); }
+    case 1: {
+      tap(p, "barTapText", x, w);
+      words(p, x + 4, w - 8, compact);
+    }
+    case 2: {
+      tap(p, "barTapBands", x, w);
+      u.spectrum(p, x + 2, center, w - 4, p.h * 0.66, 9, 0.97);
+    }
+    case 3: { control.small(p, mid, center, w / 3); }
+    case 4: {
+      let symbol = icon.heart;
+      if (b.flag("heart")) { symbol = icon.heartFill; }
+      u.button(p, "heart", 0, symbol, mid, center, 15, 25, b.flag("heart"), b.flag("hasTrack"));
+    }
+    case 5: { u.button(p, "mute", -1, control.speakerIcon(), mid, center, 15, 25, b.flag("muted"), b.get("volume") >= 0); }
+    case 6: { u.button(p, "showOutput", 0, icon.speaker, mid, center, 15, 25, false, true); }
   }
-  if (kind == 2) {
-    tap(p, "barTapBands", x, w);
-    u.spectrum(p, x + 2, center, w - 4, p.h * 0.66, 9, 0.97);
-  }
-  if (kind == 3) { control.small(p, mid, center, w / 3); }
-  if (kind == 4) {
-    let symbol = icon.heart();
-    if (b.flag("heart")) { symbol = icon.heartFill(); }
-    u.button(p, "heart", 0, symbol, mid, center, 15, 25, b.flag("heart"), b.flag("hasTrack"));
-  }
-  if (kind == 5) { u.button(p, "mute", -1, control.speakerIcon(), mid, center, 15, 25, b.flag("muted"), b.get("volume") >= 0); }
-  if (kind == 6) { u.button(p, "showOutput", 0, icon.speaker(), mid, center, 15, 25, false, true); }
 }
 
 export fn draw(p: u.Ui): void {

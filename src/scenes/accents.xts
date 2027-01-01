@@ -4,26 +4,23 @@ import * as f from "./field";
 import * as u from "../ui";
 import * as b from "../host";
 
-export fn title(effect: i32): string {
-  if (effect == 1) { return "咖啡暖雾"; }
-  if (effect == 2) { return "流星"; }
-  if (effect == 3) { return "雨丝"; }
-  if (effect == 4) { return "落雪"; }
-  if (effect == 5) { return "花瓣"; }
-  if (effect == 6) { return "海浪"; }
-  if (effect == 7) { return "萤火"; }
-  return "心跳";
-}
+// The host numbers lyric effects from one. Unknown labels use the last
+// entry (heartbeat), while draw ignores effects outside this range.
+export type Effect = { title: string; example: string; };
+export const effects: Array<Effect> = [
+  { title: "咖啡暖雾", example: "咖啡、coffee、カフェ" },
+  { title: "流星", example: "星光、流星、stars" },
+  { title: "雨丝", example: "雨、rain、raindrops" },
+  { title: "落雪", example: "雪、snow、snowfall" },
+  { title: "花瓣", example: "樱花、落花、petals" },
+  { title: "海浪", example: "海浪、潮水、ocean" },
+  { title: "萤火", example: "萤火、蛍、fireflies" },
+  { title: "心跳", example: "心跳、心动、heartbeat" },
+];
 
-export fn example(effect: i32): string {
-  if (effect == 1) { return "咖啡、coffee、カフェ"; }
-  if (effect == 2) { return "星光、流星、stars"; }
-  if (effect == 3) { return "雨、rain、raindrops"; }
-  if (effect == 4) { return "雪、snow、snowfall"; }
-  if (effect == 5) { return "樱花、落花、petals"; }
-  if (effect == 6) { return "海浪、潮水、ocean"; }
-  if (effect == 7) { return "萤火、蛍、fireflies"; }
-  return "心跳、心动、heartbeat";
+export fn describe(effect: i32): Effect {
+  if (effect < 1 || (effect as usize) > effects.length) { return effects[effects.length - 1]; }
+  return effects[(effect - 1) as usize];
 }
 
 fn steam(s: f.Field, a: f32): void {
@@ -113,29 +110,34 @@ fn lights(s: f.Field, meteor: boolean, a: f32): void {
 // The clock is elapsed lyric time, not wall time. A seek or pause changes
 // the accent in the same paint as the syllable it belongs to.
 export fn draw(s: f.Field, effect: i32, strength: f32): void {
-  if (effect < 1 || effect > 8 || strength <= 0) { return; }
+  if (effect < 1 || (effect as usize) > effects.length || strength <= 0) { return; }
   const a = strength * (0.42 + 0.29 * (b.get("focusStrength") as f32));
-  if (effect == 1) { steam(s, a); }
-  else if (effect == 2 || effect == 7) { lights(s, effect == 2, a); }
-  else if (effect == 3 || effect == 4) { showers(s, effect == 4, a); }
-  else if (effect == 5) { petals(s, a); }
-  else if (effect == 6) {
-    const aqua = g.rgb(117, 232, 244);
-    f.glow(s, 0.25, 1, 0.82, 0.37, aqua, a * 0.4);
-    for (let i: i32 = 0; i < 6; i++) {
-      const z = (i as f32) / 6;
-      const y = 0.83 + z * 0.18;
-      const phase = z * 9 + s.t * (0.89 + z);
-      f.band(s, y, 0.042, phase, 6, -0.03, aqua, a * 0.11, 0);
-      f.band(s, y, 0.042, phase, 6, -0.03, aqua, a * 0.34, 1.7);
+  switch (effect) {
+    case 1: { steam(s, a); }
+    case 2: { lights(s, true, a); }
+    case 3: { showers(s, false, a); }
+    case 4: { showers(s, true, a); }
+    case 5: { petals(s, a); }
+    case 6: {
+      const aqua = g.rgb(117, 232, 244);
+      f.glow(s, 0.25, 1, 0.82, 0.37, aqua, a * 0.4);
+      for (let i: i32 = 0; i < 6; i++) {
+        const z = (i as f32) / 6;
+        const y = 0.83 + z * 0.18;
+        const phase = z * 9 + s.t * (0.89 + z);
+        f.band(s, y, 0.042, phase, 6, -0.03, aqua, a * 0.11, 0);
+        f.band(s, y, 0.042, phase, 6, -0.03, aqua, a * 0.34, 1.7);
+      }
     }
-  } else {
-    const rose = g.rgb(255, 105, 145);
-    const pulse = f.wrap(s.t * 1.14);
-    f.glow(s, 0.24, 0.44, 0.53, 0.72, rose, (1 - pulse) * 0.54 * a);
-    for (let i: i32 = 0; i < 3; i++) {
-      const z = f.wrap(pulse + (i as f32) / 3);
-      f.disk(s, 0.24, 0.44, 0.16 + z * 0.33, 1.4, rose, a * (1 - z) * 0.54);
+    case 7: { lights(s, false, a); }
+    case 8: {
+      const rose = g.rgb(255, 105, 145);
+      const pulse = f.wrap(s.t * 1.14);
+      f.glow(s, 0.24, 0.44, 0.53, 0.72, rose, (1 - pulse) * 0.54 * a);
+      for (let i: i32 = 0; i < 3; i++) {
+        const z = f.wrap(pulse + (i as f32) / 3);
+        f.disk(s, 0.24, 0.44, 0.16 + z * 0.33, 1.4, rose, a * (1 - z) * 0.54);
+      }
     }
   }
 }
