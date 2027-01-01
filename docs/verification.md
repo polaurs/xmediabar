@@ -1,5 +1,17 @@
 # XMediaBar 验收记录
 
+## 0.1.11-dev · 2027-01-01
+
+修复 Windows Installer 在确认安装前报错 `2228` 的问题。Windows 应用程序事件 10005 记录了查询失败的表名 `Signature`，安装以 `1603` 结束。用 0.1.10 的发布包单独执行 `AppSearch` 可复现，操作返回 3，`XMBBUILD` 为空。此前只打开数据库、核对文件并启动便携程序，漏测了安装时的系统版本检查。
+
+[建表脚本](../tools/MsiSchema.ps1) 现在保留空的 `Signature` 表。[Windows Installer 的查询顺序](https://learn.microsoft.com/en-us/windows/win32/msi/appsearch-action)和 [RegLocator 的原始注册表值规则](https://learn.microsoft.com/en-us/windows/win32/msi/reglocator-table)决定了这里需要表结构，同时应让 `WinBuild` 保持无对应文件记录。继续读取 64 位系统的构建号，保留 Windows 10 1809 的最低要求。
+
+- [打包检查](../tests/package.ps1)会拒绝缺表的 0.1.10 包。检查界面与执行序列后，在隔离会话中运行 `AppSearch`、`LaunchConditions`、`CostInitialize`、`FileCost`、`CostFinalize`。修复包五步均通过，识别到系统构建号 26300。常规打包不会安装程序。
+- 使用最终 MSI 运行至确认页，检查安装与取消按钮后自动取消，返回预期的 1602。没有对正式产品执行安装。
+- 单独验证安装生命周期。复制与本机已装版本相同的 0.1.0 缓存包及新包，以独立的产品、升级、包、组件标识和路径隔离测试，将快捷方式写入测试目录。旧版安装、升级至 0.1.11、卸载、全新安装、再次卸载五次 `msiexec` 均返回 0。升级后和全新安装后的六个文件逐项对比 ZIP 的 SHA-256，版本与快捷方式目标正确。清理后无测试产品、安装目录或注册表项，原版注册信息、主程序和缓存安装包保持原样。
+- Windows x64、xtsc v113、XFrame 0.2.0-dev。384 项原生断言、294 步交互、155 张渲染图、10 项发布清单校验通过。未签名。
+- MSI SHA-256 为 `b086af30de611e173608fca8700bbc7409ece58863c1861b19cc416fabe1c556`，ZIP SHA-256 为 `8f827c79c77639b65842037e89d583d754ac38e422e94029e7fd7685d1111621`。
+
 ## 0.1.10-dev · 2027-01-01
 
 修复目标是网易云音乐 Windows 客户端的总时长缺失与单曲循环错位。使用真实 Windows SMTC 的自建静音会话、模拟目录和自有透明窗口测试。完整集成测试后又连续复测三轮，每轮两次回卷。没有读取用户的曲目、控制真实播放器或请求真实歌词。客户端版本差异、最小化后的控件和长时间后台循环仍待实机验证。

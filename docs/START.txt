@@ -1,4 +1,4 @@
-XMediaBar 0.1.10-dev  ·  Windows x64
+XMediaBar 0.1.11-dev  ·  Windows x64
 ===============================
 
 桌面音乐胶囊，可放在任务栏、屏幕顶部或下方中央。音乐由你自己的播放器播放。
@@ -9,6 +9,8 @@ XMediaBar 0.1.10-dev  ·  Windows x64
 • 便携版先从托盘退出旧实例，再解压整个目录，保留 XMediaBar.exe、xmbhost.dll 和 XMBLink.exe。
   启动 XMediaBar.exe。XMBLink.exe 只负责可选的启动联动，不必手动运行。
 • MSI 安装到当前用户的 %LOCALAPPDATA%\Programs\XMediaBar，可从开始菜单打开。
+  如果旧安装包报错 2228，请关闭报错窗口，退出托盘中的 XMediaBar，改用 0.1.11-dev
+  或更新版本的 MSI。无需删除设置、歌词缓存或旧安装目录。
 • 在播放器中启用系统媒体控制（SMTC），播放一首歌。单击胶囊或托盘图标展开面板。
 • 播放器短暂漏报进度时，歌词按播放速度继续，保留本曲已知总时长。跳转需要播放器恢复支持。
   没有可信时长时，面板会显示 --:--。

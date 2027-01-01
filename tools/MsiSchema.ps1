@@ -1,6 +1,9 @@
 # Schema and standard actions of a per-user MSI. No executable custom actions.
 $schema = @(
     'AppSearch|Property:CHAR(72) NOT NULL,Signature_:CHAR(72) NOT NULL|Property,Signature_'
+    # AppSearch queries Signature before trying the locators. Keep the table
+    # empty so WinBuild resolves to a raw registry value, not a file search.
+    'Signature|Signature:CHAR(72) NOT NULL,FileName:CHAR(255) NOT NULL,MinVersion:CHAR(20),MaxVersion:CHAR(20),MinSize:LONG,MaxSize:LONG,MinDate:LONG,MaxDate:LONG,Languages:CHAR(255)|Signature'
     'RegLocator|Signature_:CHAR(72) NOT NULL,Root:SHORT NOT NULL,Key:CHAR(255) NOT NULL,Name:CHAR(255),Type:SHORT|Signature_'
     'Property|Property:CHAR(72) NOT NULL,Value:CHAR(0) NOT NULL LOCALIZABLE|Property'
     'Directory|Directory:CHAR(72) NOT NULL,Directory_Parent:CHAR(72),DefaultDir:CHAR(255) NOT NULL LOCALIZABLE|Directory'

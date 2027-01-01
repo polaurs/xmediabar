@@ -1,5 +1,5 @@
-# Inspect our own XMediaBar build. A safe read-only session, no InstallProduct
-# or MSI action, no change to the Windows Installer registry or desktop.
+# Inspect our own XMediaBar build. Run only detection and costing in an
+# isolated session. Never call InstallProduct or change the installed product.
 param([Parameter(Mandatory)][string]$Msi,[Parameter(Mandatory)][string]$Zip,[Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 . ./tools/Msi.ps1
@@ -29,6 +29,7 @@ if ($frameLicense.Replace("`r`n","`n") -cne $appLicense.Replace("`r`n","`n")) {
     throw 'The XFrame notice has changed. Include its separate license in both packages.'
 }
 $installer = New-Object -ComObject WindowsInstaller.Installer
+Set-MsiProperty $installer UILevel @(2)
 $database = Invoke-MsiMethod $installer OpenDatabase @($msiPath,0)
 $summary = Get-MsiProperty $database SummaryInformation @(0)
 if ((Get-MsiProperty $summary Property @(7)) -ne 'x64;1033' -or (Get-MsiProperty $summary Property @(15)) -ne 10) {
@@ -36,9 +37,19 @@ if ((Get-MsiProperty $summary Property @(7)) -ne 'x64;1033' -or (Get-MsiProperty
 }
 $keys = Get-MsiColumn $database 'SELECT ~File~ FROM ~File~ ORDER BY ~Sequence~'
 if (($keys -join ',') -cne ($expected.Keys -join ',')) { throw 'Cabinet/file table order mismatch.' }
-$actions = @(Get-MsiColumn $database 'SELECT ~Action~ FROM ~InstallExecuteSequence~ ORDER BY ~Sequence~')
-if ([array]::IndexOf($actions,'AppSearch') -lt 0 -or
-    [array]::IndexOf($actions,'AppSearch') -ge [array]::IndexOf($actions,'LaunchConditions')) {throw 'Missing Windows build lookup'}
+if ('Signature' -notin @(Get-MsiColumn $database 'SELECT ~Name~ FROM ~_Tables~')) {
+    throw 'MSI 2228: AppSearch requires the Signature table even for a raw registry lookup.'
+}
+if ('WinBuild' -in @(Get-MsiColumn $database 'SELECT ~Signature~ FROM ~Signature~')) {
+    throw 'WinBuild must remain a raw registry lookup, not a file signature.'
+}
+foreach ($sequence in 'InstallUISequence','InstallExecuteSequence') {
+    $actions = @(Get-MsiColumn $database "SELECT ~Action~ FROM ~$sequence~ ORDER BY ~Sequence~")
+    if ([array]::IndexOf($actions,'AppSearch') -lt 0 -or
+        [array]::IndexOf($actions,'AppSearch') -ge [array]::IndexOf($actions,'LaunchConditions')) {
+        throw "Missing Windows build lookup before launch conditions in $sequence"
+    }
+}
 if ('InstallFiles' -notin $actions -or 'RemoveFiles' -notin $actions -or $actions[-1] -ne 'InstallFinalize') {
     throw 'Incomplete execution sequence.'
 }
@@ -55,11 +66,21 @@ if ($stream.Length -ne $size) { throw 'Partial cabinet read.' }
 [IO.File]::WriteAllBytes("$target/payload.cab",[Text.Encoding]::Latin1.GetBytes($stream))
 $readback = & expand.exe '-F:*' "$target/payload.cab" "$target/msi"
 if ($LASTEXITCODE) { throw "Cabinet expansion failed. $readback" }
-$safe = Invoke-MsiMethod $installer OpenPackage @($msiPath,1)
-if ((Get-MsiProperty $safe Property @('ProductVersion')) -ne $Version.Split('-')[0]) { throw 'Incorrect product version.' }
-if ((Get-MsiProperty $safe Property @('ALLUSERS')) -ne '') { throw 'Expected a per-user package.' }
-[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($safe)
 [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database)
+$safe = Invoke-MsiMethod $installer OpenPackage @($msiPath,1)
+try {
+    if ((Get-MsiProperty $safe Property @('ProductVersion')) -ne $Version.Split('-')[0]) { throw 'Incorrect product version.' }
+    if ((Get-MsiProperty $safe Property @('ALLUSERS')) -ne '') { throw 'Expected a per-user package.' }
+    foreach ($action in 'AppSearch','LaunchConditions','CostInitialize','FileCost','CostFinalize') {
+        $result = Invoke-MsiMethod $safe DoAction @($action)
+        if ($result -ne 1) { throw "Windows Installer failed $action (result $result)" }
+    }
+    $winBuild = Get-MsiProperty $safe Property @('XMBBUILD')
+    if ($winBuild -notmatch '^[0-9]+$' -or [int]$winBuild -lt 17763) { throw "Invalid AppSearch build: $winBuild" }
+    $installDir = Get-MsiProperty $safe Property @('INSTALLDIR')
+    if (!$installDir -or !(Split-Path -IsAbsolute $installDir)) { throw 'Missing MSI install directory.' }
+    Write-Host "MSI AppSearch detected Windows build $winBuild. Launch conditions and costing passed."
+} finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($safe) }
 [IO.Compression.ZipFile]::ExtractToDirectory($zipPath, "$target/portable")
 foreach ($entry in $expected.GetEnumerator()) {
     $path = "build/portable/$($entry.Value)"
