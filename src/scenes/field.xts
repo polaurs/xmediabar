@@ -1,0 +1,92 @@
+import { math } from "std";
+import * as g from "xframe/graphics";
+import * as u from "../ui";
+
+// Unit-square coordinates scale with the viewport. Circular geometry uses
+// physical aspect ratio. A thumbnail reduces sampling, keeping the same scene.
+export type Field = {
+  c: g.Canvas;
+  x: f32;
+  y: f32;
+  w: f32;
+  h: f32;
+  d: f32;
+  t: f32;
+  small: boolean;
+  tone: u32;
+};
+
+export fn field(p: u.Ui, x: f32, y: f32, w: f32, h: f32, clock: f32): Field {
+  const d = u.min(w, h);
+  return { c: p.c, x, y, w, h, d, t: clock, small: w < 400, tone: p.tone };
+}
+
+export fn count(s: Field, n: i32): i32 {
+  if (s.small) { return n / 3 + 1; }
+  return n;
+}
+export fn wave(t: f32): f32 { return 0.5 + 0.5 * math.sin(t); }
+export fn wrap(t: f32): f32 { return ((t % 1) + 1) % 1; }
+export fn seed(i: i32): f32 {
+  return wrap(math.sin((i as f32) * 37.149 + 0.921) * 3271.361);
+}
+
+export fn base(s: Field, top: u32, bottom: u32): void {
+  g.gradient(s.c, s.x, s.y, s.w, s.h, 0, top, bottom, 1, false);
+}
+export fn layer(s: Field, x: f32, y: f32, w: f32, h: f32, tone: u32, a: f32): void {
+  g.rect(s.c, s.x + x * s.w, s.y + y * s.h, s.w * w, s.h * h, 0, 0, tone, a);
+}
+export fn glow(s: Field, x: f32, y: f32, w: f32, h: f32, tone: u32, a: f32): void {
+  g.gradient(s.c, s.x + x * s.w, s.y + y * s.h, s.w * w, s.h * h, 0, tone, tone, a, true);
+}
+export fn beam(s: Field, x: f32, y: f32, u: f32, v: f32, width: f32, tone: u32, a: f32): void {
+  g.line(s.c, s.x + x * s.w, s.y + y * s.h, s.x + u * s.w, s.y + v * s.h, width, tone, a);
+}
+export fn disk(s: Field, x: f32, y: f32, size: f32, stroke: f32, tone: u32, a: f32): void {
+  g.oval(s.c, s.x + x * s.w, s.y + y * s.h, size * s.d, size * s.d, stroke, tone, a);
+}
+export fn stars(s: Field, n: i32, top: f32, tone: u32, strength: f32): void {
+  const stop = count(s, n);
+  for (let i: i32 = 0; i < stop; i++) {
+    const x = seed(i);
+    const y = seed(i + 617) * top;
+    const r = seed(i + 3);
+    const alpha = 0.2 + 0.7 * wave(x * 53 + y * 71 + s.t * (0.4 + r));
+    disk(s, x, y, 0.0009 + 0.0021 * r * r, 0, tone, alpha * strength);
+    if (!s.small && r > 0.9) { glow(s, x, y, 0.012, 0.017, tone, alpha * strength * 0.45); }
+  }
+}
+export fn band(s: Field, y: f32, amplitude: f32, phase: f32, freq: f32, slope: f32, tone: u32, alpha: f32, stroke: f32): void {
+  let xy: Array<f32, 198>;
+  let steps: usize = 96;
+  if (s.small) { steps = 32; }
+  for (let i: usize = 0; i <= steps; i++) {
+    const k = (i as f32) / (steps as f32);
+    const a = freq * k + phase;
+    const height = y + slope * k + amplitude * (math.sin(a) + 0.23 * math.sin(a * 1.96 + 0.5 * phase) + 0.079 * math.sin(a * 4.1));
+    xy[2 * i] = s.x + k * s.w;
+    xy[2 * i + 1] = s.y + height * s.h;
+  }
+  if (stroke > 0) {
+    g.path(s.c, xy, steps + 1, false, stroke, tone, alpha);
+  } else {
+    xy[steps * 2 + 2] = s.x + s.w;
+    xy[steps * 2 + 3] = s.y + s.h;
+    xy[steps * 2 + 4] = s.x;
+    xy[steps * 2 + 5] = s.y + s.h;
+    g.path(s.c, xy, steps + 3, true, 0, tone, alpha);
+  }
+}
+export fn ribbon(s: Field, x: f32, y: f32, a: f32, b: f32, c: f32, d: f32, e: f32, v: f32, tone: u32, alpha: f32): void {
+  let xy: Array<f32, 8>;
+  xy[0] = s.x + x * s.w;
+  xy[1] = s.y + y * s.h;
+  xy[2] = s.x + a * s.w;
+  xy[3] = s.y + b * s.h;
+  xy[4] = s.x + c * s.w;
+  xy[5] = s.y + d * s.h;
+  xy[6] = s.x + e * s.w;
+  xy[7] = s.y + v * s.h;
+  g.path(s.c, xy, 4, true, 0, tone, alpha);
+}

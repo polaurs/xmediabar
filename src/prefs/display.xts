@@ -1,0 +1,217 @@
+import * as g from "xframe/graphics";
+import * as u from "../ui";
+import * as b from "../host";
+import * as icon from "../icons";
+import * as s from "./parts";
+import * as scenes from "../scenes";
+import * as field from "../scenes/field";
+import * as accents from "../scenes/accents";
+import * as capsule from "./capsule";
+
+export fn layout(p: u.Ui): void {
+  u.chip(p, "subPage", 0, "位置", 320, 76, 62, 32, b.get("subPage") == 0);
+  u.chip(p, "subPage", 1, "外观", 390, 76, 62, 32, b.get("subPage") == 1);
+  u.chip(p, "subPage", 2, "封面", 460, 76, 62, 32, b.get("subPage") == 2);
+  u.chip(p, "subPage", 3, "组件", 530, 76, 62, 32, b.get("subPage") == 3);
+  u.chip(p, "subPage", 4, "样式", 600, 76, 62, 32, b.get("subPage") == 4);
+  u.chip(p, "subPage", 5, "点击", 670, 76, 62, 32, b.get("subPage") == 5);
+  u.chip(p, "subPage", 6, "手势", 740, 76, 62, 32, b.get("subPage") == 6);
+  if (b.get("subPage") == 6) { capsule.gestures(p); return; }
+  if (b.get("subPage") == 3) { capsule.components(p); return; }
+  if (b.get("subPage") == 4) { capsule.style(p); return; }
+  if (b.get("subPage") == 5) { capsule.interaction(p); return; }
+  if (b.get("subPage") == 2) {
+    s.header(p, "封面", 94);
+    u.art(p, 232, 132, 136, 16, 0);
+    u.moving(p, u.title(), 393, 129, 400, 37, 21, 1, p.ink, 1);
+    u.label(p, b.str("artSource"), 393, 172, 300, 27, 14, 0, p.dim, 1);
+    u.label(p, b.str("artSize"), 684, 172, 118, 27, 13, 16, p.dim, 1);
+    u.chip(p, "artFile", 0, "指定本地图片", 393, 227, 149, 34, true);
+    u.chip(p, "resetArt", 0, "恢复自动", 555, 227, 112, 34, false);
+    s.detail(p, b.str("artPath"), 301);
+    s.rule(p, 327);
+    s.header(p, "缺少封面或分辨率较低时", 361);
+    s.toggle(p, "localArt", "从本地歌词目录查找同名图片", 405);
+    s.detail(p, "按歌手与歌名、歌名、专辑名查找。启用内嵌歌词后，也读取同名 MP3 或 FLAC 的封面。", 440);
+    u.chip(p, "folder", 0, "选择目录", 232, 466, 119, 33, false);
+    u.moving(p, b.str("folder"), 373, 467, 429, 30, 13, 0, p.dim, 1);
+    s.toggle(p, "cloudArt", "允许在线补全封面", 544);
+    s.detail(p, "单独开启后会向网易云音乐发送曲名和歌手。只在本机显示图片，不保存在线封面。", 578);
+    return;
+  }
+  if (b.get("subPage") == 1) {
+    s.header(p, "配色", 94);
+    s.label(p, "界面主题", 146);
+    s.choices(p, "theme", 146, "封面取色", "深色", "浅色", "紫罗兰");
+    s.label(p, "面板材质", 197);
+    s.choices(p, "material", 197, "原色光场", "水纹", "极光", "");
+    s.label(p, "胶囊不透明度", 248);
+    s.slider(p, 1, "opacity", 248, 30, 100, "percent");
+    s.rule(p, 281);
+    s.header(p, "胶囊内容", 309);
+    s.pair(p, "barCover", "显示专辑封面", "barButtons", "显示切歌键", 352);
+    s.pair(p, "taskLyrics", "显示歌词", "twoLines", "双行显示", 403);
+    s.pair(p, "spin", "旋转封面", "wave", "音量水波", 454);
+    s.pair(p, "motion", "动态效果", "mirror", "镜像频谱", 505);
+    s.label(p, "动态效果帧率上限", 561);
+    u.chip(p, "fps", 15, "15 FPS", 509, 545, 91, 32, b.get("fps") == 15);
+    u.chip(p, "fps", 30, "30 FPS", 610, 545, 91, 32, b.get("fps") == 30);
+    u.chip(p, "fps", 60, "60 FPS", 711, 545, 91, 32, b.get("fps") == 60);
+    return;
+  }
+  s.header(p, "任务栏", 94);
+  if (b.get("mode") > 0 && b.flag("floatHideBar")) {
+    u.chip(p, "page", 9, "悬浮时隐藏任务栏副本 · 调整", 232, 128, 263, 32, true);
+  } else { s.toggleAt(p, "bar", "显示任务栏胶囊", 232, 144, 263); }
+  s.toggleAt(p, "hideIdle", "没有歌曲时隐藏", 537, 144, 265);
+  s.label(p, "停靠位置", 194);
+  s.choices(p, "position", 194, "自动避让", "靠左", "靠右", "自由摆放");
+  s.label(p, "固定宽度", 245);
+  u.chip(p, "width", 0, "自动", 403, 231, 62, 28, b.get("width") == 0);
+  s.slider(p, 0, "width", 245, 48, 720, "pixels");
+  s.label(p, "显示器", 295);
+  u.chip(p, "monitor", 0, b.text("screen", b.get("monitor")), 509, 279, 293, 32, false);
+  s.toggle(p, "autoHide", "跟随任务栏自动隐藏", 343);
+  u.label(p, "空位不足时，胶囊会停靠在工作区边缘。", 232, 368, 310, 24, 12, 0, p.ink, 0.66);
+  u.chip(p, "page", 9, "灵动岛  ·  下方居中  ·  自由悬浮", 550, 365, 252, 30, true);
+  s.rule(p, 403);
+  s.header(p, "桌面卡片", 432);
+  s.pair(p, "card", "显示独立卡片", "pin", "始终置顶", 476);
+  s.label(p, "卡片大小", 524);
+  s.slider(p, 2, "cardSize", 524, 70, 165, "percent");
+  s.toggleAt(p, "compact", "紧凑布局", 232, 577, 263);
+  u.chip(p, "checkCover", 0, "检查遮挡", 514, 560, 120, 34, false);
+  u.chip(p, "resetPosition", 0, "恢复窗口位置", 646, 560, 156, 34, false);
+}
+
+fn personal(p: u.Ui): void {
+  s.header(p, "本机背景图片", 94);
+  g.rect(p.c, 232, 131, 226, 133, 13, 0, p.ink, 0.044);
+  if (b.background(p.c)) {
+    g.image(p.c, 1, 232, 131, 226, 133, 13, 0, 1);
+    g.rect(p.c, 232, 131, 226, 133, 13, 0, g.rgb(5, 9, 20), (b.get("photoShade") as f32) / 100);
+    u.label(p, "晴岚入海", 244, 170, 202, 44, 20, 73, g.rgb(250, 252, 255), 1);
+  } else { u.glyph(p, icon.picture(), 345, 197, 32, p.ink, 0.36); }
+  let caption = "选择图片";
+  if (b.flag("photoSaved")) { caption = "更换图片"; }
+  if (b.flag("photoBusy")) { caption = "正在读取…"; }
+  u.chip(p, "photoPick", 0, caption, 485, 138, 146, 34, true);
+  if (b.flag("photoSaved")) {
+    u.chip(p, "photoRemove", 0, "移除副本", 641, 138, 132, 34, false);
+    s.toggleAt(p, "photoActive", "使用这张背景", 485, 207, 288);
+  }
+  u.label(p, "JPEG、PNG 或 WebP，最大 20 MiB。", 485, 236, 306, 28, 12, 0, p.dim, 1);
+  s.label(p, "图片遮罩深度", 309);
+  s.slider(p, 21, "photoShade", 309, 12, 88, "percent");
+  if (b.flag("demo")) { s.detail(p, "静音演示只在内存中预览图片，不保存副本。", 345); }
+  else { s.detail(p, "本机仅保存一张背景副本。移除或替换时会保留原文件。WebP 需要系统解码器。", 345); }
+  s.rule(p, 380);
+  s.header(p, "全屏与歌词", 413);
+  s.pair(p, "focusAutoHide", "全屏静置时隐藏控件", "focusGlow", "跟随指针的微光", 457);
+  s.label(p, "歌词行数", 504);
+  s.choices(p, "focusRows", 504, "自动", "三行", "五行", "");
+  s.detail(p, "全屏静置约 3 秒后隐藏进度条和指针，移动鼠标即可恢复。", 559);
+  u.chip(p, "openFocus", 0, "进入专注", 681, 541, 121, 35, true);
+}
+
+fn lyricEffects(p: u.Ui): void {
+  s.header(p, "歌词联动", 93);
+  s.label(p, "匹配范围", 146);
+  s.choices(p, "focusWords", 146, "关闭", "仅原文", "原文与译文", "");
+  s.detail(p, "在本机匹配当前行。原文优先，逐字歌词会在关键词唱到时触发。", 182);
+  s.label(p, "效果强度", 224);
+  s.choices(p, "focusStrength", 224, "轻柔", "标准", "鲜明", "");
+  s.rule(p, 260);
+  s.header(p, "效果预览", 291);
+  const sample = b.get("effectSample");
+  let t: f32 = 1.86;
+  if (b.flag("motion")) { t = p.t; }
+  if (g.roundClip(p.c, 232, 317, 570, 144, 14)) {
+    const view = field.field(p, 232, 317, 570, 144, t);
+    g.gradient(p.c, 232, 317, 570, 144, 0, g.rgb(13, 21, 38), g.rgb(34, 46, 72), 1, false);
+    accents.draw(view, sample, 1);
+    u.label(p, accents.title(sample), 246, 354, 542, 41, 23, 13, g.rgb(250, 252, 255), 1);
+    u.label(p, accents.example(sample), 246, 398, 542, 23, 13, 12, g.rgb(226, 238, 255), 0.92);
+    g.popClip(p.c);
+  }
+  for (let i: i32 = 0; i < 8; i++) {
+    let y: f32 = 474;
+    if (i >= 4) { y = 515; }
+    const x = 232 + 145 * ((i % 4) as f32);
+    u.chip(p, "effectSample", i + 1, accents.title(i + 1), x, y, 135, 32, i + 1 == sample);
+  }
+  if (!b.flag("motion")) { s.detail(p, "全局动态效果已关闭，专注模式将暂停歌词联动。", 578); }
+  else { s.detail(p, "需带时间轴的歌词。暂停、跳转和歌词校准时，效果会跟随播放位置。", 578); }
+  u.chip(p, "openFocus", 0, "进入专注", 690, 561, 112, 34, true);
+}
+
+export fn focus(p: u.Ui): void {
+  const tab = b.get("subPage");
+  u.chip(p, "subPage", 0, "光影与显示", 444, 76, 108, 32, tab == 0);
+  u.chip(p, "subPage", 1, "本机图片与交互", 562, 76, 128, 32, tab == 1);
+  u.chip(p, "subPage", 2, "歌词联动", 700, 76, 102, 32, tab == 2);
+  if (tab == 2) { lyricEffects(p); return; }
+  if (b.get("subPage") == 1) { personal(p); return; }
+  const id = b.get("scene");
+  s.header(p, "专注背景", 93);
+  if (g.roundClip(p.c, 232, 121, 209, 123, 13)) {
+    if (b.flag("photoActive") && b.background(p.c)) { g.image(p.c, 1, 232, 121, 209, 123, 13, 0, 1); }
+    else { scenes.draw(field.field(p, 232, 121, 209, 123, p.t), id); }
+    g.popClip(p.c);
+  }
+  let name = scenes.name(id);
+  if (b.flag("photoActive")) { name = "本机图片"; }
+  u.label(p, name, 465, 127, 301, 30, 20, 1, p.ink, 1);
+  u.label(p, "29 个动态背景", 465, 159, 265, 24, 13, 0, p.dim, 1);
+  u.chip(p, "openGallery", 0, "打开画廊", 465, 198, 106, 32, true);
+  u.chip(p, "nextScene", 1, "下一张", 582, 198, 88, 32, false);
+  u.chip(p, "openFocus", 0, "进入专注", 685, 198, 117, 32, false);
+  s.rule(p, 271);
+  s.pair(p, "fullscreen", "全屏显示", "focusShuffle", "切歌时随机背景", 309);
+  s.pair(p, "focusCover", "显示专辑封面", "focusClock", "显示时钟", 357);
+  s.label(p, "专注模式首选屏幕", 407);
+  u.chip(p, "focusMonitor", 0, b.text("screen", b.get("focusMonitor")), 509, 391, 293, 32, false);
+  s.pair(p, "focusLyrics", "显示歌词", "focusAwake", "专注时保持屏幕常亮", 458);
+  s.label(p, "歌词字号", 507);
+  s.slider(p, 4, "focusFont", 507, 65, 300, "percent");
+  s.label(p, "歌词语言", 562);
+  s.choices(p, "focusLanguage", 562, "仅原文", "双语", "音译", "");
+}
+
+export fn game(p: u.Ui): void {
+  s.header(p, "全屏应用上方的胶囊", 95);
+  s.detail(p, "进入其他全屏应用时自动隐藏普通胶囊，可以选择在屏幕上方或下方保留一行。", 132);
+  s.label(p, "显示时机", 188);
+  s.choices(p, "game", 188, "关闭", "播放时", "暂停也显示", "切歌 4 秒");
+  s.label(p, "屏幕位置", 242);
+  s.choices(p, "gameTop", 242, "底部", "顶部", "", "");
+  s.label(p, "胶囊宽度", 296);
+  s.slider(p, 5, "gameWidth", 296, 180, 760, "pixels");
+  s.toggle(p, "gameCompact", "仅显示单行歌词", 350);
+  s.toggle(p, "gameControls", "允许鼠标操作", 404);
+  s.detail(p, "关闭后，点击会穿过胶囊。开启后可暂停、切歌或滚动调节应用音量。", 441);
+  s.rule(p, 479);
+  s.header(p, "使用提示", 515);
+  s.detail(p, "建议使用无边框全屏。独占全屏程序可能阻止窗口叠加。", 551);
+  s.detail(p, "本功能仅创建普通桌面窗口，不会向游戏进程加载代码。", 578);
+}
+
+export fn keys(p: u.Ui): void {
+  s.header(p, "全局快捷键", 95);
+  s.toggle(p, "hotkeys", "启用全局快捷键", 142);
+  s.detail(p, "点击右侧组合键修改。按住 Ctrl 或 Alt，可同时使用 Shift。按 Esc 取消。", 176);
+  s.label(p, "播放或暂停", 218);
+  s.label(p, "上一首", 262);
+  s.label(p, "下一首", 306);
+  s.label(p, "打开或退出专注模式", 350);
+  s.label(p, "展开或收起面板", 394);
+  for (let i: i32 = 0; i < 5; i++) {
+    u.chip(p, "recordKey", i, b.text("shortcut", i), 545, 202 + (i as f32) * 44, 257, 32, b.get("recordKey") == i);
+  }
+  s.rule(p, 428);
+  s.header(p, "窗口操作", 462);
+  u.chip(p, "defaultKeys", 0, "恢复默认快捷键", 650, 446, 152, 32, false);
+  s.detail(p, "胶囊滚轮调音量，按 Shift 滚动切歌，中键播放或暂停，右键打开菜单。", 504);
+  s.detail(p, "专注模式按 G 打开画廊，F11 切换全屏，Esc 返回。设置页按 Ctrl + F 搜索。", 541);
+  s.detail(p, "空格播放或暂停，左右方向键切歌，上下方向键调节应用音量。", 578);
+}

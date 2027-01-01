@@ -1,0 +1,183 @@
+#pragma once
+#include <windows.h>
+#include <objbase.h>
+#include <roapi.h>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <limits>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace mb {
+using std::wstring;
+using std::wstring_view;
+using std::string;
+using std::vector;
+using std::shared_ptr;
+using std::make_shared;
+using std::min;
+using std::max;
+using std::clamp;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+using Tick = uint64_t;
+inline Tick ticks() { return GetTickCount64(); }
+inline int bounded_ms(int64_t ms) { return int(clamp<int64_t>(ms, 0, INT_MAX)); }
+
+wstring wide(std::string_view bytes, unsigned page = CP_UTF8);
+string utf8(wstring_view s);
+wstring lower(wstring_view s);
+wstring trim(wstring_view s);
+wstring clean(wstring_view s, size_t limit = 256);
+wstring filename(wstring_view name);
+wstring hex_id(wstring_view name);
+wstring format_time(int ms);
+wstring format_error(HRESULT hr);
+wstring decode_text(std::span<const uint8_t> bytes);
+vector<uint8_t> read_file(fs::path const& file, size_t cap = 4 * 1024 * 1024);
+bool write_atomic(fs::path const& file, std::string_view bytes);
+wstring url_part(wstring_view value);
+fs::path exe_path();
+
+struct Apartment {
+    HRESULT hr;
+    // Keep the UI apartment alive until all workers using WinRT factories
+    // have joined. Each worker also needs its own initialized apartment.
+    explicit Apartment(bool sta = false) : hr(RoInitialize(sta ? RO_INIT_SINGLETHREADED : RO_INIT_MULTITHREADED)) {}
+    ~Apartment() { if (SUCCEEDED(hr)) RoUninitialize(); }
+    Apartment(Apartment const&) = delete;
+};
+
+struct Picture {
+    uint32_t width = 0, height = 0;
+    uint32_t tone = 0x75d6bc;
+    size_t serial = 0;
+    vector<uint8_t> pixels;
+};
+shared_ptr<const Picture> decode_image(std::span<const uint8_t> data, int maxSide = 640);
+struct PhotoResult {
+    shared_ptr<const Picture> image;
+    wstring error;
+};
+// Empty import path reloads our own private copy. Empty root is memory-only.
+PhotoResult focus_picture(fs::path const& root,fs::path const& import);
+bool forget_picture(fs::path const& root);
+bool save_png(fs::path const& path, const void* pixels, int width, int height);
+shared_ptr<const Picture> sample_picture(int index);
+
+struct Wake {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::atomic<bool> stop{false};
+    std::atomic<uint32_t> reasons{0};
+    void signal(uint32_t flag = 1) {
+        {std::lock_guard lock(mutex);reasons.fetch_or(flag);}
+        cv.notify_one();
+    }
+    void finish() { stop = true; signal(); }
+    uint32_t wait(unsigned ms) {
+        std::unique_lock lock(mutex);
+        cv.wait_for(lock,std::chrono::milliseconds(ms),[&] { return stop || reasons.load(); });
+        return reasons.exchange(0);
+    }
+};
+
+struct Source {
+    wstring key, app, display;
+    bool playing = false, browser = false, music = false;
+};
+enum Permission : int { Toggle = 1, Previous = 2, Next = 4, Seek = 8, Repeat = 16, Shuffle = 32, Favorite = 64 };
+struct Track {
+    wstring source, app, player, title, artist, album;
+    int duration = 0, position = 0;
+    Tick sampled = 0;
+    double rate = 1;
+    bool playing = false, shuffle = false, favorite = false;
+    int repeat = 0, caps = 0, desktopCaps = 0;
+    shared_ptr<const Picture> picture;
+    int time(Tick now) const {
+        const double diff = playing && sampled && now > sampled ? static_cast<double>(now - sampled)*rate : 0;
+        return int(clamp(position + diff, 0., duration ? double(duration) : double(INT_MAX)));
+    }
+    wstring identity() const {
+        return title.empty() ? wstring{} : hex_id(lower(trim(artist)) + L"\n" + lower(trim(title)) + L"\n" + lower(trim(album)));
+    }
+};
+struct MediaState {
+    Track track;
+    vector<Source> sources;
+    wstring pinned, status, notice;
+    Tick notified = 0;
+    uint64_t revision = 0;
+    int sessionCount = 0;
+    HRESULT error = S_OK;
+};
+enum class Control { Toggle, Previous, Next, Seek, Repeat, Shuffle, Favorite, Refresh };
+struct Request {
+    Control control;
+    int value = 0;
+    wstring target, identity;
+};
+struct Options {
+    bool allowOther = false, desktop = true, beefweb = false, lx = false;
+    wstring pinned;
+};
+struct Provider {
+    wstring name;
+    bool music = false, browser = false;
+};
+Provider describe(wstring_view app);
+inline constexpr wchar_t QQSessionPin[]=L"player/qqmusic/smtc";
+bool qq_music(wstring_view app);
+inline bool qq_smtc(wstring_view source,wstring_view app) { return source.starts_with(L"smtc/") && qq_music(app); }
+void normalize_metadata(Track& track,wstring_view subtitle={},wstring_view albumArtist={});
+int select_source(vector<Source> const& items, wstring_view current, wstring_view last, Options const& options);
+int timeline_position(int raw, int length, int64_t age, double rate, bool playing);
+
+struct TimelineSample {
+    int raw=-1, duration=0;
+    int64_t age=-1, stamp=0;
+};
+// One per bound player. The previous published track is the monotonic clock
+// anchor. Keep the publisher's raw positions separately from extrapolated time.
+struct PlaybackClock {
+    int raw=-1, desktopRaw=-1, seekTarget=-1;
+    int64_t stamp=0;
+    Tick boundAt=0, desktopAt=0, seekUntil=0;
+    unsigned gaps=0;
+    void apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now);
+    void seek(int ms, Tick now) { seekTarget=ms;seekUntil=now+2000; }
+};
+
+class MediaService {
+    struct Worker;
+    std::unique_ptr<Worker> worker;
+public:
+    MediaService();
+    ~MediaService();
+    void start(Options const& options);
+    void configure(Options const& options);
+    void queue(Request request);
+    shared_ptr<const MediaState> read() const;
+    void close();
+};
+
+} // namespace mb

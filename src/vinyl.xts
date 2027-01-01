@@ -1,0 +1,188 @@
+// The circular player and the turntable share the same cover texture.
+// All geometry follows the actual playback clock, never a separate timer.
+import { math } from "std";
+import * as g from "xframe/graphics";
+import * as b from "./host";
+import * as u from "./ui";
+import * as icon from "./icons";
+import * as control from "./controls";
+import * as lyric from "./lyric_view";
+
+fn arc(p: u.Ui, x: f32, y: f32, radius: f32, end: f32, ink: u32): void {
+  if (end <= 0) { return; }
+  let xy: Array<f32, 162>;
+  for (let i: usize = 0; i <= 80; i++) {
+    const a = (i as f32) * 0.0785398 * end;
+    xy[2 * i] = x + radius * math.sin(a);
+    xy[2 * i + 1] = y - radius * math.cos(a);
+  }
+  g.path(p.c, xy, 81, false, 2.6, ink, 0.96);
+  g.oval(p.c, xy[160], xy[161], 2, 2, 0, ink, 1);
+}
+
+export fn orb(p: u.Ui): void {
+  const r = u.min(p.w, p.h) * 0.5;
+  if (b.flag("floatAway")) {
+    g.oval(p.c, r, r, r - 4, r - 4, 0, p.base, 0.04);
+    return;
+  }
+  const black = g.rgb(5, 7, 11);
+  const white = g.rgb(249, 251, 254);
+  const ring = u.mix(p.tone, white, 0.46);
+  const opacity = (b.get("floatOpacity") as f32) / 100;
+  g.oval(p.c, r, r + 1, r - 2, r - 2, 2, black, 0.18);
+  g.oval(p.c, r, r, r - 2, r - 2, 0, black, opacity);
+  let edge: f32 = 5;
+  if (b.flag("orbRing")) {
+    g.oval(p.c, r, r, r - 4.7, r - 4.7, 1.8, white, 0.21);
+    arc(p, r, r, r - 4.7, u.percent(), ring);
+    edge = 8;
+  }
+  const inner = r - edge;
+  u.art(p, edge, edge, inner * 2, inner, b.real("spin", 0));
+  const over = u.hit(p, "panel", 0, 1, 1, p.w - 2, p.h - 2);
+  if (b.flag("volumeShown") && b.get("volume") >= 0) {
+    g.oval(p.c, r, r, inner, inner, 0, black, 0.73);
+    u.label(p, b.str("volume"), 2, 1, p.w - 4, p.h - 2, u.min(16, r * 0.42), 13, white, 1);
+  } else if (over || !b.flag("playing")) {
+    g.oval(p.c, r, r, inner, inner, 0, black, 0.41);
+    if (over) { u.glyph(p, icon.expand(), r, r, inner * 0.58, white, 1); }
+    else { u.glyph(p, icon.pause(), r, r, inner * 0.64, white, 0.94); }
+  }
+}
+
+fn disc(p: u.Ui, x: f32, y: f32, radius: f32): void {
+  const spin = b.real("spin", 0);
+  const white = g.rgb(245, 248, 255);
+  const black = g.rgb(3, 4, 6);
+  const charcoal = g.rgb(24, 25, 31);
+  g.oval(p.c, x, y + 4, radius + 5, radius + 5, 0, black, 0.43);
+  g.oval(p.c, x, y, radius + 4, radius + 4, 0, u.mix(white, p.tone, 0.42), 0.76);
+  g.oval(p.c, x, y, radius + 2.5, radius + 2.5, 0, charcoal, 1);
+  g.oval(p.c, x, y, radius + 1, radius + 1, 1, white, 0.28);
+  g.oval(p.c, x, y, radius, radius, 0, black, 1);
+  const groove = u.mix(white, p.tone, 0.29);
+  for (let i: i32 = 0; i < 38; i++) {
+    const r = radius - 4 - (i as f32) * 1.96;
+    let a: f32 = 0.135;
+    if (i % 7 == 3) { a = 0.27; }
+    g.oval(p.c, x, y, r, r, 0.68, groove, a);
+  }
+  // Wedge-shaped specular reflections over the concentric grooves.
+  for (let i: i32 = 0; i < 4; i++) {
+    const center = -1.05 + 1.570796 * (i as f32) + math.sin(spin) * 0.04;
+    for (let j: i32 = 0; j < 12; j++) {
+      const extent = 0.345 - (j as f32) * 0.026;
+      let points: Array<f32, 20>;
+      points[0] = x; points[1] = y;
+      for (let k: usize = 1; k < 10; k++) {
+        const a = center + (0.25 * (k as f32) - 1.25) * extent;
+        points[k * 2] = x + (radius - 1) * math.cos(a);
+        points[k * 2 + 1] = y + (radius - 1) * math.sin(a);
+      }
+      let shine: f32 = 0.015;
+      if (i % 2 == 1) { shine = 0.005; }
+      g.path(p.c, points, 10, true, 0, groove, shine);
+    }
+  }
+  g.oval(p.c, x, y, 44, 44, 0, black, 1);
+  g.oval(p.c, x, y, 42, 42, 1, white, 0.29);
+  u.art(p, x - 39, y - 39, 78, 39, spin);
+  g.oval(p.c, x, y, 5.3, 5.3, 0, black, 0.89);
+  g.oval(p.c, x, y, 3.7, 3.7, 0, white, 0.88);
+  g.oval(p.c, x - 1, y - 1, 1.5, 1.5, 0, white, 1);
+  if (u.supports(1) && u.hit(p, "barPress", 2, x - 93, y - 90, 186, 180)) {
+    g.oval(p.c, x, y, 25, 25, 0, black, 0.65);
+    u.glyph(p, control.playIcon(), x, y, 21, white, 1);
+  }
+}
+
+fn tonearm(p: u.Ui, metal: u32): void {
+  const angle = 0.02 + (0.61 + 0.46 * u.percent()) * b.real("arm", 0);
+  const ux = math.sin(angle);
+  const uy = math.cos(angle);
+  const x: f32 = 344;
+  const y: f32 = 96;
+  const black = g.rgb(6, 7, 10);
+  const frost = g.rgb(255, 255, 255);
+  const tx = x - ux * 139;
+  const ty = y + uy * 139;
+  const sx = tx - ux * 15 - uy * 6;
+  const sy = ty + uy * 15 - ux * 6;
+  g.rect(p.c, x - 11, 194, 20, 9, 3, 0, black, 0.75);
+  g.rect(p.c, x - 5, 192, 8, 13, 2, 0, metal, 0.83);
+  g.line(p.c, x + 2, y + 4, tx + 2, ty + 4, 9, black, 0.42);
+  g.line(p.c, x, y, tx, ty, 8, black, 0.95);
+  g.line(p.c, x, y, tx, ty, 6, metal, 1);
+  g.line(p.c, x - 1, y, tx - 1, ty, 1.3, frost, 0.89);
+  g.line(p.c, tx, ty, sx, sy, 14, black, 0.99);
+  g.line(p.c, tx, ty, sx, sy, 10, metal, 1);
+  g.line(p.c, sx, sy, sx - 4 * ux, sy + 4 * uy, 5, p.tone, 1);
+  g.oval(p.c, x, y, 21, 21, 0, black, 0.66);
+  g.oval(p.c, x, y, 19, 19, 1.6, metal, 0.63);
+  g.oval(p.c, x, y, 14, 14, 0, metal, 1);
+  g.oval(p.c, x, y, 12, 12, 1, frost, 0.31);
+  g.oval(p.c, x, y, 7, 7, 0, black, 0.76);
+  g.line(p.c, x - 3, y - 3, x + 3, y + 3, 1, frost, 0.56);
+}
+
+export fn deck(p: u.Ui): void {
+  const mode = b.get("deckMaterial");
+  const ink = p.ink;
+  let metal = g.rgb(213, 206, 190);
+  let first = u.mix(p.base, p.tone, 0.48);
+  let last = u.mix(p.base, p.tone, 0.07);
+  if (mode == 1) { first = g.rgb(85, 90, 99); last = g.rgb(31, 33, 40); }
+  if (mode == 2) { first = g.rgb(113, 73, 54); last = g.rgb(50, 30, 27); metal = g.rgb(242, 201, 144); }
+  if (mode == 3) { first = g.rgb(29, 74, 95); last = g.rgb(43, 30, 61); }
+  const silver = g.rgb(249, 249, 247);
+  const black = g.rgb(4, 6, 9);
+  g.rect(p.c, 5, 7, 402, 534, 27, 2, black, 0.22);
+  if (g.roundClip(p.c, 6, 5, 400, 532, 25)) {
+    g.gradient(p.c, 6, 5, 400, 532, 0, u.mix(p.base, p.tone, 0.2), p.base, 1, false);
+    g.gradient(p.c, 6, 5, 400, 310, 0, first, last, 1, false);
+    if (mode == 0 && p.light) { g.rect(p.c, 6, 5, 400, 310, 0, 0, black, 0.6); }
+    if (mode == 2) {
+      for (let i: i32 = 0; i < 98; i++) {
+        const y = 9 + (i as f32) * 3.1;
+        const v = math.sin(y * 0.46);
+        g.line(p.c, 6, y, 406, y + v * 1.8, 0.8 + v * 0.54, metal, 0.032 + v * 0.025);
+      }
+    }
+    u.glow(p, 77, 20, 312, 177, silver, 0.115);
+    g.line(p.c, 6, 313, 406, 313, 2, black, 0.29);
+    g.line(p.c, 6, 315, 406, 315, 1, silver, 0.2);
+    g.popClip(p.c);
+  }
+  g.rect(p.c, 6.5, 5.5, 399, 531, 25, 1, ink, 0.14);
+  let led = metal;
+  if (b.flag("playing")) { led = g.rgb(158, 243, 193); }
+  g.oval(p.c, 32, 31, 3.2, 3.2, 0, led, 1);
+  u.glow(p, 32, 31, 13, 13, led, 0.38);
+  u.label(p, "XMediaBar", 45, 18, 114, 26, 13, 5, silver, 0.86);
+  let pin = icon.pin();
+  if (b.flag("deckTop")) { pin = icon.pinned(); }
+  if (u.hit(p, "deckSettings", 0, 285, 16, 31, 31)) { g.oval(p.c, 300, 31, 15, 15, 0, silver, 0.11); }
+  u.glyph(p, icon.gear(), 300, 31, 15, silver, 0.81);
+  if (u.hit(p, "deckTop", -10000, 323, 16, 31, 31)) { g.oval(p.c, 338, 31, 15, 15, 0, silver, 0.11); }
+  u.glyph(p, pin, 338, 31, 15, silver, 0.84);
+  if (u.hit(p, "close", 0, 360, 16, 31, 31)) { g.oval(p.c, 375, 31, 15, 15, 0, silver, 0.11); }
+  u.glyph(p, icon.close(), 375, 31, 13, silver, 0.84);
+  disc(p, 163, 172, 116);
+  tonearm(p, metal);
+  if (u.hit(p, "settings", 3, 293, 267, 94, 30)) { g.rect(p.c, 293, 267, 94, 30, 14, 0, silver, 0.09); }
+  g.rect(p.c, 293, 267, 94, 30, 14, 1, silver, 0.18);
+  u.glyph(p, control.speakerIcon(), 313, 282, 14, silver, 0.85);
+  let volume = b.str("volume");
+  if (b.get("volume") < 0) { volume = "音量"; }
+  u.label(p, volume, 325, 270, 55, 24, 13, 9, silver, 0.95);
+  u.media(p, u.title(), 30, 325, 288, 33, 21, 1, ink, 1);
+  u.media(p, u.artist(), 30, 355, 291, 23, 13, 0, ink, 0.71);
+  control.heart(p, 365, 345);
+  if (b.flag("deckLyrics") && b.str("line").length > 0) {
+    lyric.current(p, 30, 383, 352, 27, 16, 1);
+  } else { u.media(p, b.str("album"), 30, 383, 352, 27, 14, 0, p.accent, 0.95); }
+  control.progress(p, 31, 426, 350, true);
+  control.transport(p, 206, 482, 68, 51);
+  u.toast(p, 276);
+}

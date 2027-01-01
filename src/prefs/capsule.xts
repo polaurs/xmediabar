@@ -1,0 +1,126 @@
+import * as g from "xframe/graphics";
+import * as u from "../ui";
+import * as b from "../host";
+import * as icon from "../icons";
+import * as s from "./parts";
+
+fn key(n: i32): string {
+  if (n == 0) { return "barCover"; }
+  if (n == 1) { return "barText"; }
+  if (n == 2) { return "barSpectrum"; }
+  if (n == 3) { return "barButtons"; }
+  if (n == 4) { return "barHeart"; }
+  if (n == 5) { return "barVolume"; }
+  return "barDevice";
+}
+
+fn title(n: i32): string {
+  if (n == 0) { return "专辑封面"; }
+  if (n == 1) { return "曲目与歌词"; }
+  if (n == 2) { return "实时频谱"; }
+  if (n == 3) { return "播放与切歌"; }
+  if (n == 4) { return "喜欢"; }
+  if (n == 5) { return "音量与静音"; }
+  return "切换输出设备";
+}
+
+fn symbol(n: i32): string {
+  if (n == 0) { return icon.picture(); }
+  if (n == 1) { return icon.lyrics(); }
+  if (n == 2) { return icon.note(); }
+  if (n == 3) { return icon.play(); }
+  if (n == 4) { return icon.heart(); }
+  if (n == 5) { return icon.volume(); }
+  return icon.speaker();
+}
+
+export fn components(p: u.Ui): void {
+  s.header(p, "组件顺序", 140);
+  u.chip(p, "componentReset", 0, "恢复默认", 690, 124, 112, 32, false);
+  s.detail(p, "列表从上到下对应胶囊从左到右。可用空间不足时，自动精简内容。", 178);
+  for (let i: i32 = 0; i < 7; i++) {
+    const item = b.at("component", i);
+    const y = 224 + (i as f32) * 45;
+    const enabled = b.flag(key(item));
+    g.rect(p.c, 232, y - 19, 570, 38, 10, 0, p.ink, 0.039);
+    let color = p.dim;
+    if (enabled) { color = p.accent; }
+    u.glyph(p, symbol(item), 256, y, 15, color, 1);
+    s.toggleAt(p, key(item), title(item), 286, y, 386);
+    u.button(p, "componentUp", i, icon.up(), 726, y, 13, 30, false, i > 0);
+    u.button(p, "componentDown", i, icon.down(), 773, y, 13, 30, false, i < 6);
+  }
+  s.toggle(p, "hoverButtons", "仅在鼠标悬停时显示操作按钮", 551);
+  s.detail(p, "频谱还需要在「声音」中开启。没有活动会话时，胶囊会显示连接状态。", 591);
+}
+
+export fn style(p: u.Ui): void {
+  s.label(p, "封面形状", 148);
+  s.choices(p, "barShape", 148, "唱片", "圆角方形", "方形", "");
+  s.label(p, "封面大小", 198);
+  s.slider(p, 7, "barArtSize", 198, 55, 120, "percent");
+  s.label(p, "唱片旋转一周", 248);
+  s.slider(p, 8, "spinSeconds", 248, 3, 90, "seconds");
+  s.label(p, "双行歌词", 298);
+  s.choices(p, "barSecond", 298, "翻译优先", "下一句", "歌名与歌词", "");
+  s.pair(p, "barItalic", "歌词斜体", "followSystem", "跟随 Windows 风格", 348);
+  s.rule(p, 381);
+  s.header(p, "任务栏边缘", 411);
+  s.pair(p, "barCorner", "可用时贴角", "barFullHeight", "铺满任务栏高度", 458);
+  s.pair(p, "barGlass", "显示胶囊背景", "showProgress", "底部进度条", 506);
+  s.detail(p, "系统风格使用任务栏明暗、系统强调色和透明效果，保留面板和设置的独立配色。", 553);
+  s.detail(p, "选择「下一句」后，在「外观」同时开启歌词与双行显示，换句时可向上滚动。", 584);
+}
+
+fn actionName(n: i32): string {
+  if (n == 0) { return "展开面板"; }
+  if (n == 1) { return "专注模式"; }
+  if (n == 2) { return "播放或暂停"; }
+  if (n == 3) { return "打开设置"; }
+  if (n == 4) { return "桌面卡片"; }
+  if (n == 5) { return "切换喜欢"; }
+  return "无操作";
+}
+
+fn action(p: u.Ui, title: string, field: string, y: f32): void {
+  s.label(p, title, y);
+  const n = b.get(field);
+  u.button(p, field, (n + 6) % 7, icon.left(), 578, y, 14, 31, false, true);
+  u.chip(p, field, (n + 1) % 7, actionName(n), 605, y - 16, 147, 32, true);
+  u.button(p, field, (n + 1) % 7, icon.right(), 783, y, 14, 31, false, true);
+}
+
+export fn gestures(p: u.Ui): void {
+  s.header(p, "托盘与鼠标", 151);
+  s.pair(p, "trayClick", "左击托盘图标展开", "middleClick", "中键播放或暂停", 194);
+  s.pair(p, "plainWheel", "滚轮调音量", "shiftWheel", "Shift + 滚轮切歌", 242);
+  s.detail(p, "关闭滚轮快捷操作后，仍可滚动歌词、翻页和浏览画廊。右击托盘图标可随时进入设置。", 278);
+  s.rule(p, 313);
+  s.header(p, "胶囊拖动", 344);
+  s.toggle(p, "dragBack", "将悬浮胶囊拖到任务栏时恢复停靠", 388);
+  s.toggle(p, "holdDrag", "长按胶囊后显示拖动预览", 433);
+  s.toggle(p, "dragFocus", "长按后拖至屏幕顶部，松开进入专注", 478);
+  s.detail(p, "在封面、文字或空白处按住半秒。拖到其他显示器可以跨屏移动。锁定位置时禁用拖动。", 518);
+  u.chip(p, "subPage", 5, "设置单击操作", 232, 552, 150, 34, false);
+  u.chip(p, "resetPosition", 0, "恢复窗口位置", 652, 552, 150, 34, false);
+}
+
+export fn interaction(p: u.Ui): void {
+  s.header(p, "单击胶囊", 145);
+  s.choices(p, "barZones", 145, "统一操作", "分区设置", "", "");
+  if (b.flag("barZones")) {
+    action(p, "封面", "barTapArt", 199);
+    action(p, "曲目与歌词", "barTapText", 248);
+    action(p, "频谱", "barTapBands", 297);
+    action(p, "空白处", "barTapGap", 346);
+  } else {
+    action(p, "整条胶囊", "barTap", 202);
+    s.detail(p, "使用左右箭头选择操作。也可以分别指定封面、文字、频谱和空白处的动作。", 264);
+    s.detail(p, "播放按钮和进度条保留各自的操作。中键播放或暂停，右键打开常用菜单。", 300);
+  }
+  s.rule(p, 381);
+  s.toggle(p, "coverOpensPlayer", "点击封面优先打开当前播放器", 420);
+  s.detail(p, "只打开能核对同一曲目的 QQ 音乐、网易云音乐或 Spotify 桌面窗口。", 456);
+  s.pair(p, "tapProgress", "允许拖动底部进度条", "barLock", "锁定任务栏胶囊位置", 512);
+  s.detail(p, "进度条需在「样式」中开启，且播放器允许跳转。锁定位置后仍可正常点击。", 568);
+}

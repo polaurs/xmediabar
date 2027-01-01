@@ -1,0 +1,85 @@
+import * as g from "xframe/graphics";
+import * as u from "./ui";
+import * as b from "./host";
+import * as icon from "./icons";
+
+export fn playIcon(): string {
+  if (b.flag("playing")) { return icon.pause(); }
+  return icon.play();
+}
+export fn speakerIcon(): string {
+  if (b.flag("muted") || b.get("volume") == 0) { return icon.mute(); }
+  return icon.volume();
+}
+export fn heart(p: u.Ui, x: f32, y: f32): void {
+  if (!b.flag("heart")) {
+    u.button(p, "heart", 0, icon.heart(), x, y, 20, 34, false, b.flag("hasTrack"));
+    return;
+  }
+  if (u.hit(p, "heart", 0, x - 17, y - 17, 34, 34)) {
+    g.oval(p.c, x, y, 17, 17, 0, p.ink, 0.12);
+  }
+  u.glyph(p, icon.heartFill(), x, y, 20, g.rgb(251, 111, 128), 1);
+}
+export fn small(p: u.Ui, x: f32, y: f32, gap: f32): void {
+  u.button(p, "prev", 0, icon.previous(), x - gap, y, 14, gap - 2, false, u.supports(2));
+  u.button(p, "toggle", 0, playIcon(), x, y, 16, gap, true, u.supports(1));
+  u.button(p, "next", 0, icon.next(), x + gap, y, 14, gap - 2, false, u.supports(4));
+}
+
+export fn transport(p: u.Ui, x: f32, y: f32, gap: f32, size: f32): void {
+  const repeat = b.get("repeat");
+  u.button(p, "shuffle", 0, icon.shuffle(), x - gap * 2, y, 19, 36, b.flag("shuffle"), u.supports(32));
+  u.button(p, "prev", 0, icon.previous(), x - gap, y, 23, 42, false, u.supports(2));
+  const r = size / 2;
+  let active: f32 = 0.32;
+  let ink = p.ink;
+  if (u.supports(1)) {
+    active = 1;
+    if (u.hit(p, "toggle", 0, x - r, y - r, size, size)) { ink = p.accent; }
+  }
+  g.oval(p.c, x, y, r, r, 0, ink, active);
+  let cx = x;
+  if (!b.flag("playing")) { cx = cx + 2; }
+  u.glyph(p, playIcon(), cx, y, size * 0.41, p.base, 1);
+  u.button(p, "next", 0, icon.next(), x + gap, y, 23, 42, false, u.supports(4));
+  u.button(p, "repeat", 0, icon.loop(), x + gap * 2, y, 19, 36, repeat != 0, u.supports(16));
+  if (repeat == 1) {
+    g.oval(p.c, x + gap * 2 + 7, y + 7, 6, 6, 0, p.accent, 1);
+    u.label(p, "1", x + gap * 2 + 1, y, 12, 14, 9, 13, p.base, 1);
+  }
+}
+
+export fn progress(p: u.Ui, x: f32, y: f32, w: f32, marks: boolean): void {
+  const value = u.percent();
+  const selected = u.supports(8) && b.get("duration") > 0 &&
+    u.hit(p, "seek", 0, x, y - 10, w, 20);
+  let height: f32 = 3;
+  if (selected || b.flag("seekPreview")) { height = 5; }
+  g.rect(p.c, x, y - height / 2, w, height, 3, 0, p.ink, 0.16);
+  if (value > 0) {
+    g.rect(p.c, x, y - height / 2, w * value, height, 3, 0, p.accent, 1);
+    if (selected || b.flag("seekPreview")) { g.oval(p.c, x + w * value, y, 6, 6, 0, p.ink, 1); }
+  }
+  if (marks) {
+    u.label(p, b.str("elapsed"), x, y + 5, 75, 22, 12, 4, p.ink, 0.7);
+    u.label(p, b.str("total"), x + w - 75, y + 5, 75, 22, 12, 20, p.ink, 0.7);
+  }
+}
+
+export fn volume(p: u.Ui, x: f32, y: f32, length: f32, value: i32, index: i32, muted: boolean): void {
+  let symbol = icon.volume();
+  if (muted || value == 0) { symbol = icon.mute(); }
+  if (index < 0 && value < 0) {
+    u.button(p, "settings", 3, symbol, x, y, 16, 26, false, true);
+    u.label(p, "音量合成器", x + 20, y - 12, length + 6, 24, 12, 0, p.ink, 0.64);
+    return;
+  }
+  u.button(p, "mute", index, symbol, x, y, 16, 26, false, true);
+  const left = x + 21;
+  const filled = length * (value as f32) / 100;
+  const hover = u.hit(p, "mixSet", index, left, y - 10, length, 20);
+  g.rect(p.c, left, y - 1.5, length, 3, 2, 0, p.ink, 0.18);
+  if (filled > 0 && !muted) { g.rect(p.c, left, y - 1.5, filled, 3, 2, 0, p.ink, 0.76); }
+  if (hover || index >= 0) { g.oval(p.c, left + filled, y, 4, 4, 0, p.accent, 1); }
+}

@@ -1,0 +1,62 @@
+// Playback and lyric presentation live in XTS. No wall clock or platform API here.
+import { math } from "std";
+
+export fn clamp(value: f32, low: f32, high: f32): f32 {
+  if (value < low) { return low; }
+  if (value > high) { return high; }
+  return value;
+}
+
+export fn ratio(value: i32, start: i32, end: i32): f32 {
+  if (value < start) { return 0; }
+  if (value >= end || start >= end) { return 1; }
+  return ((value - start) as f32) / ((end - start) as f32);
+}
+
+export fn smooth(x: f32): f32 {
+  const t = clamp(x, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+export fn cursor(now: i32, start: i32, end: i32, first: i32, length: i32): f32 {
+  return (first as f32) + (length as f32) * ratio(now, start, end);
+}
+
+export fn seek(x: f32, left: f32, width: f32): i32 {
+  if (width <= 0) { return 0; }
+  const p = clamp((x - left) / width, 0, 1);
+  return std.floor((p as number) * 10000 + 0.5) as i32;
+}
+
+// Smooth the first 340 ms of a line change. Cap the transition for quick passages.
+export fn shift(now: i32, start: i32, end: i32): f32 {
+  let ms: i32 = 340;
+  if (end > start && end - start < 680) { ms = (end - start) / 2; }
+  if (ms <= 0 || now < start || now - start >= ms) { return 0; }
+  return 1 - smooth(((now - start) as f32) / (ms as f32));
+}
+
+export type Pose = { y: f32; zoom: f32; opacity: f32; };
+
+export fn drum(slot: f32, gap: f32): Pose {
+  const angle = clamp(slot * 0.345, -1.53, 1.53);
+  const cosine = math.cos(angle);
+  const k = clamp(1 - math.abs(slot), 0, 1);
+  const depth = cosine * cosine;
+  return {
+    y: math.sin(angle) * gap / math.sin(0.345),
+    zoom: 0.66 + 0.12 * depth + 0.22 * k,
+    opacity: clamp(0.11 + 0.47 * depth + 0.42 * k, 0, 1)
+  };
+}
+
+export fn marquee(ms: i32, textWidth: f32, boxWidth: f32): f32 {
+  if (textWidth <= boxWidth || ms <= 0) { return 0; }
+  const excess = textWidth - boxWidth;
+  const duration = excess / 34;
+  const phase = ((ms as f32) * 0.001) % (duration * 2 + 3);
+  if (phase < 1.5) { return 0; }
+  if (phase < duration + 1.5) { return (phase - 1.5) * 34; }
+  if (phase < duration + 3) { return excess; }
+  return clamp(excess - (phase - duration - 3) * 34, 0, excess);
+}

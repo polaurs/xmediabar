@@ -1,0 +1,28 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "xmb_build.h"
+101 ICON "build/app.ico"
+1 VERSIONINFO
+ FILEVERSION XMB_VERSION_WORDS
+ PRODUCTVERSION XMB_VERSION_WORDS
+ FILEFLAGSMASK 0x3FL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x01L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "XMediaBar optional player startup companion\0"
+            VALUE "FileVersion", XMB_VERSION_STRING
+            VALUE "OriginalFilename", "XMBLink.exe\0"
+            VALUE "ProductName", "XMediaBar\0"
+            VALUE "ProductVersion", XMB_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

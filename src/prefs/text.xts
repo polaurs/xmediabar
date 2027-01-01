@@ -1,0 +1,405 @@
+import * as g from "xframe/graphics";
+import * as u from "../ui";
+import * as b from "../host";
+import * as icon from "../icons";
+import * as s from "./parts";
+
+fn directories(p: u.Ui): void {
+  const total = b.get("folders");
+  const first = b.get("folderPage") * 5;
+  u.chip(p, "folder", 0, "添加目录", 232, 130, 121, 34, true);
+  u.chip(p, "scanFolders", 0, "刷新索引", 364, 130, 116, 34, false);
+  s.pages(p, "folderPage", 147, total, 5);
+  if (total == 0) {
+    g.rect(p.c, 232, 194, 570, 246, 16, 0, p.ink, 0.043);
+    u.glyph(p, icon.lyrics(), 517, 259, 34, p.accent, 1);
+    u.label(p, "按歌名或歌手与歌名查找本地文件", 250, 299, 535, 32, 17, 9, p.ink, 1);
+    u.label(p, "可为同一首歌放入 .lrc、.trans.lrc 和 .roma.lrc 文件。", 250, 346, 535, 27, 13, 8, p.ink, 0.69);
+  }
+  for (let i: i32 = 0; i < 5 && i + first < total; i++) {
+    const n = first + i;
+    const y = 212 + (i as f32) * 58;
+    g.rect(p.c, 232, y - 24, 570, 48, 12, 0, p.ink, 0.04);
+    u.moving(p, b.text("folderPath", n), 247, y - 18, 382, 36, 13, 0, p.ink, 1);
+    if (n > 0) { u.chip(p, "moveFolder", n, "上移", 643, y - 15, 66, 30, false); }
+    u.chip(p, "removeFolder", n, "移除", 720, y - 15, 69, 30, false);
+  }
+  s.rule(p, 484);
+  s.header(p, b.str("folderInfo"), 511);
+  s.detail(p, "依次查找所选目录和子目录，最多添加 16 个本机目录。移除关联会保留原文件。", 548);
+  s.detail(p, "索引仅保存在内存里。新文件未匹配时，点击「刷新索引」重新查找。", 581);
+}
+
+fn spw(p: u.Ui): void {
+  s.header(p, "椒盐音乐 · SPW Lyrics", 152);
+  s.detail(p, "用插件推送的歌词和播放时间同步逐字高亮，支持 TTML 和 SPL。", 192);
+  g.rect(p.c, 232, 229, 570, 104, 14, 0, p.ink, 0.052);
+  u.label(p, "本机插件状态", 251, 244, 380, 25, 13, 0, p.dim, 1);
+  u.label(p, b.str("spwStatus"), 251, 277, 529, 32, 15, 1, p.ink, 1);
+  u.chip(p, "spwSetup", 0, "配置连接", 232, 352, 132, 36, true);
+  if (b.flag("spwEnabled")) {
+    u.chip(p, "spwRetry", 0, "重新连接", 377, 352, 118, 36, false);
+    u.chip(p, "spwClear", 0, "断开并清除令牌", 650, 352, 152, 36, false);
+  }
+  s.rule(p, 418);
+  s.detail(p, "在插件里启用「本地歌词 API」，将端口和访问令牌填入上方配置窗口。", 452);
+  s.detail(p, "仅在当前来源为椒盐音乐时连接 127.0.0.1。令牌按当前 Windows 用户加密保存。", 487);
+  s.detail(p, "手动指定的歌词和本机文件优先。曲目不一致或连接中断时，恢复其他可用版本。", 522);
+  s.detail(p, "只读订阅，播放控制仍由播放器提供。这里无需填写音乐账号密码。", 557);
+}
+
+fn fonts(p: u.Ui): void {
+  const family = b.str("textFamily");
+  let caption = family;
+  if (family.length == 0) { caption = "默认字体 · Microsoft YaHei UI"; }
+  else if (!g.fontFamily(p.c, family)) { caption = "字体不可用，正在使用默认字体"; }
+  s.header(p, "播放文字", 147);
+  u.label(p, caption, 232, 171, 292, 32, 14, 0, p.ink, 1);
+  u.chip(p, "fontPick", 0, "选择本机字体", 529, 170, 141, 34, true);
+  u.chip(p, "fontReset", 0, "恢复默认", 682, 170, 120, 34, false);
+  g.rect(p.c, 232, 226, 570, 123, 16, 0, p.ink, 0.045);
+  const main = u.min(35, (b.get("captionScale") as f32) * 0.21);
+  const sub = u.min(30, (b.get("fontScale") as f32) * 0.17);
+  u.moving(p, "山与海之间  ·  XMediaBar", 252, 236, 526, 56, main, 73, p.ink, 1);
+  u.moving(p, "跟着光，读到下一行", 252, 289, 526, 46, sub, 72, p.accent, 1);
+  s.label(p, "歌名与歌手", 386);
+  s.slider(p, 20, "captionScale", 386, 75, 300, "percent");
+  s.label(p, "普通歌词", 436);
+  s.slider(p, 3, "fontScale", 436, 75, 300, "percent");
+  s.label(p, "专注模式歌词", 486);
+  s.slider(p, 4, "focusFont", 486, 65, 300, "percent");
+  s.detail(p, "字号会按每个窗口的可用高度调整，保留播放键和进度条的位置。", 539);
+  s.detail(p, "仅改变播放文字，设置、按钮和时间显示沿用系统字体。", 572);
+}
+
+fn sourceName(id: i32): string {
+  if (id == 0) { return "QQ 音乐"; }
+  if (id == 1) { return "网易云"; }
+  return "LRCLIB";
+}
+
+// Reorder a preview of the row. Native hit regions remain in their original
+// slots until the mouse is released, including when dragging over a gap.
+fn originalSlot(slot: i32, from: i32, dest: i32): i32 {
+  if (dest < 0 || from < 0) { return slot; }
+  if (slot == dest) { return from; }
+  if (slot >= from && slot < dest) { return slot + 1; }
+  if (slot > dest && slot <= from) { return slot - 1; }
+  return slot;
+}
+
+fn sourceTag(p: u.Ui, x: f32, y: f32, id: i32, rank: i32, over: boolean, lifted: boolean): void {
+  let tone = p.ink;
+  let fill: f32 = 0.055;
+  let alpha: f32 = 0.65;
+  if (rank > 0) { tone = p.accent; fill = 0.125; alpha = 1; }
+  const samePlayer = rank == 1 && b.get("preferredSource") == id;
+  if (samePlayer) { fill = 0.22; }
+  if (over || lifted) { fill = fill + 0.075; }
+  if (lifted) {
+    g.rect(p.c, x - 2, y - 21, 186, 49, 24, 0, 0, 0.18);
+    g.rect(p.c, x, y - 22, 182, 44, 22, 0, p.base, 1);
+  }
+  g.rect(p.c, x, y - 22, 182, 44, 22, 0, tone, fill);
+  if (lifted || over) { g.rect(p.c, x + 0.5, y - 21.5, 181, 43, 21.5, 1, tone, 0.46); }
+  else if (samePlayer) { g.rect(p.c, x + 0.5, y - 21.5, 181, 43, 21.5, 1, tone, 0.55); }
+  for (let j: i32 = 0; j < 3; j++) {
+    const h = y + ((j - 1) as f32) * 5;
+    g.oval(p.c, x + 17, h, 1.25, 1.25, 0, tone, 0.6);
+    g.oval(p.c, x + 22, h, 1.25, 1.25, 0, tone, 0.6);
+  }
+  if (rank > 0) {
+    g.oval(p.c, x + 45, y, 10.5, 10.5, 0, tone, 0.96);
+    u.label(p, b.text("number", rank), x + 33, y - 13, 24, 26, 12, 9, p.base, 1);
+    u.glyph(p, icon.check(), x + 159, y, 14, tone, 1);
+  } else {
+    g.oval(p.c, x + 45, y, 10, 10, 1, tone, 0.22);
+    u.glyph(p, icon.add(), x + 159, y, 13, tone, alpha);
+  }
+  u.label(p, sourceName(id), x + 60, y - 16, 83, 32, 14, 9, tone, alpha);
+}
+
+fn priority(p: u.Ui): void {
+  const scope = b.get("sourceScope");
+  const preferred = b.get("preferredSource");
+  const from = b.get("tagFrom");
+  const dest = b.get("tagTo");
+  s.header(p, "在线来源优先级", 301);
+  let hint = "单击启停，拖动排序，按编号依次查询";
+  if (from >= 0) {
+    hint = "松开鼠标保存顺序，按 Esc 取消";
+    if (dest < 0) { hint = "移回标签栏继续排序，松开取消"; }
+  }
+  u.label(p, hint, 394, 289, 408, 24, 12, 16, p.ink, 0.7);
+  let rank: i32 = 0;
+  if (preferred >= 0) { rank = 1; }
+  let liftedRank: i32 = 0;
+  for (let i: i32 = 0; i < 3; i++) {
+    const x = 232 + (i as f32) * 194;
+    const over = u.hit(p, "sourceTag", i, x, 331, 182, 44);
+    const item = originalSlot(i, from, dest);
+    const id = b.at("sourceItem", item);
+    let badge: i32 = 0;
+    if (id == preferred) { badge = 1; }
+    else if (b.at("sourceChecked", id) != 0) { rank++; badge = rank; }
+    if (item == from) {
+      liftedRank = badge;
+      g.rect(p.c, x + 1, 332, 180, 42, 21, 1.5, p.accent, 0.51);
+    } else {
+      sourceTag(p, x, 353, id, badge, over && from < 0, false);
+    }
+  }
+  if (from >= 0) {
+    const x = u.max(225, u.min(627, 232 + (from as f32) * 194 + b.real("tagOffset", 0)));
+    sourceTag(p, x, 347, b.at("sourceItem", from), liftedRank, false, true);
+  }
+  s.label(p, "联网范围", 414);
+  u.chip(p, "sourceScope", 0, "关闭", 400, 397, 82, 34, scope == 0);
+  u.chip(p, "sourceScope", 1, "仅 QQ 音乐 SMTC", 492, 397, 175, 34, scope == 1);
+  u.chip(p, "sourceScope", 2, "所有播放器", 677, 397, 125, 34, scope == 2);
+  s.toggleAt(p, "preferPlayer", "优先同平台歌词", 232, 457, 203);
+  let status = "开启后优先查播放器对应的已启用来源。";
+  if (b.flag("preferPlayer")) { status = "仅支持 QQ 音乐和网易云，需启用对应标签。"; }
+  if (preferred == 0) { status = "先查 QQ 音乐，其余来源按标签顺序。"; }
+  if (preferred == 1) { status = "先查网易云音乐，其余来源按标签顺序。"; }
+  if (scope == 1 && !b.flag("qqSelected")) { status = "仅为 QQ 音乐 SMTC 联网，其他播放器只查本地。"; }
+  if (rank == 0) { status = "未启用来源，单击标签即可启用。"; }
+  if (scope == 0) { status = "联网已关闭。可先排序，再选择联网范围。"; }
+  u.label(p, status, 458, 445, 344, 24, 12, 0, p.ink, 0.71);
+  s.detail(p, "手动指定优先。联网时会发送曲名、歌手，可能包括专辑、时长或编号。", 488);
+  s.rule(p, 510);
+}
+
+fn adjust(p: u.Ui, key: string, y: f32): void {
+  u.chip(p, key, -1000, "−1 秒", 396, y - 16, 63, 32, false);
+  u.chip(p, key, -100, "−0.1", 469, y - 16, 58, 32, false);
+  u.chip(p, key, 0, b.str(key), 537, y - 16, 119, 32, true);
+  u.chip(p, key, 100, "+0.1", 666, y - 16, 59, 32, false);
+  u.chip(p, key, 1000, "+1 秒", 735, y - 16, 67, 32, false);
+}
+
+fn calibration(p: u.Ui): void {
+  s.header(p, "播放器默认偏移", 149);
+  u.chip(p, "subPage", 0, "返回歌词显示", 662, 133, 140, 32, false);
+  if (b.flag("hasPlayer")) {
+    u.moving(p, b.str("player"), 232, 187, 155, 32, 15, 1, p.ink, 1);
+    adjust(p, "playerOffset", 203);
+  } else { s.detail(p, "请先连接播放器，再调整默认偏移。", 203); }
+  s.detail(p, "在这个播放器里，没有单独校准过的歌曲都会使用此值。其他播放器不受影响。", 251);
+  s.rule(p, 283);
+  s.header(p, "单曲偏移", 317);
+  if (b.flag("hasTrack")) {
+    const fixed = b.flag("fixedOffset");
+    u.moving(p, u.title(), 232, 344, 401, 34, 18, 1, p.ink, 1);
+    u.chip(p, "followOffset", 0, "跟随播放器", 658, 344, 144, 34, !fixed);
+    if (fixed) { s.label(p, "单曲已校准", 420); }
+    else { s.label(p, "使用默认值", 420); }
+    adjust(p, "offset", 420);
+    s.detail(p, "单曲值优先，和播放器默认值不会叠加。点击「跟随播放器」取消单曲校准。", 465);
+  } else { s.detail(p, "播放歌曲后可设置单曲偏移。", 374); }
+  s.rule(p, 496);
+  s.detail(p, "正值让歌词提前，负值让歌词延后。点击中间数值可归零，单曲归零后仍保持独立。", 532);
+  s.detail(p, "校准同步作用于逐字高亮、点句跳转和歌词时间标记。歌词文件本身的偏移仍然有效。", 565);
+}
+
+export fn lyrics(p: u.Ui): void {
+  u.chip(p, "subPage", 0, "显示与校准", 232, 76, 109, 32, b.get("subPage") == 0 || b.get("subPage") == 6);
+  u.chip(p, "subPage", 1, "匹配来源", 350, 76, 91, 32, b.get("subPage") == 1);
+  u.chip(p, "subPage", 2, "更换歌词", 450, 76, 90, 32, b.get("subPage") == 2);
+  u.chip(p, "subPage", 3, "本机目录", 549, 76, 90, 32, b.get("subPage") == 3);
+  u.chip(p, "subPage", 4, "SPW", 648, 76, 65, 32, b.get("subPage") == 4);
+  u.chip(p, "subPage", 5, "字体", 722, 76, 80, 32, b.get("subPage") == 5);
+  if (b.get("subPage") == 6) { calibration(p); return; }
+  if (b.get("subPage") == 5) { fonts(p); return; }
+  if (b.get("subPage") == 4) { spw(p); return; }
+  if (b.get("subPage") == 3) { directories(p); return; }
+  if (b.get("subPage") == 2) { choices(p); return; }
+  if (b.get("subPage") == 1) {
+    s.label(p, "本地歌词目录", 149);
+    u.chip(p, "folder", 0, "选择目录", 570, 133, 110, 32, false);
+    u.chip(p, "subPage", 3, "管理目录", 692, 133, 110, 32, false);
+    let folder = b.str("folder");
+    if (folder.length == 0) { folder = "可放入与歌曲同名的歌词文件，支持 LRC、YRC、QRC 文本、TTML、SRT 和 VTT。"; }
+    s.detail(p, folder, 188);
+    s.toggle(p, "embedded", "同时查找目录内同名音频的内嵌歌词", 235);
+    s.rule(p, 269);
+    priority(p);
+    s.toggle(p, "lyricCache", "缓存在线匹配结果", 539);
+    s.detail(p, "本地缓存保留 30 天，最多 512 项、64 MiB。", 583);
+    u.chip(p, "purgeLyrics", 0, "清除缓存", 690, 567, 112, 32, false);
+    return;
+  }
+  s.label(p, "歌词语言", 147);
+  s.choices(p, "language", 147, "仅原文", "双语", "音译", "");
+  s.pair(p, "twoLines", "胶囊双行显示", "highlight", "逐字高亮", 197);
+  s.label(p, "歌词字号", 247);
+  u.chip(p, "subPage", 5, "更换字体", 359, 231, 102, 32, false);
+  s.slider(p, 3, "fontScale", 247, 75, 300, "percent");
+  s.rule(p, 281);
+  s.header(p, "当前歌曲", 312);
+  u.chip(p, "subPage", 6, "播放器校准", 672, 295, 130, 32, false);
+  const selected = b.flag("hasTrack");
+  let trackName = "等待播放";
+  if (selected) { trackName = u.title(); }
+  u.moving(p, trackName, 232, 329, 502, 30, 17, 1, p.ink, 1);
+  u.button(p, "bookmark", 0, icon.heart(), 785, 344, 18, 34, b.flag("bookmark"), selected);
+  let player = b.str("player");
+  if (!selected && !b.flag("hasPlayer")) { player = b.str("status"); }
+  u.label(p, "播放器", 232, 360, 64, 22, 12, 0, p.ink, 0.65);
+  u.moving(p, player, 304, 360, 498, 22, 13, 1, p.accent, 1);
+  s.lyricOrigin(p, 395);
+  if (!selected) {
+    s.rule(p, 424);
+    s.detail(p, "在播放器里开始播放后，可为这首歌选择歌词、校准时间或更换版本。", 460);
+    u.chip(p, "page", 1, "选择播放器", 232, 499, 146, 34, true);
+    u.chip(p, "subPage", 1, "管理歌词来源", 391, 499, 146, 34, false);
+    s.detail(p, b.str("matchedFile"), 579);
+    return;
+  }
+  s.label(p, "单曲偏移", 436);
+  adjust(p, "offset", 436);
+  if (b.flag("fixedOffset")) { s.detail(p, "本曲已单独校准。正值提前，负值延后。在「播放器校准」中可改回跟随。", 476); }
+  else { s.detail(p, "当前跟随播放器。调整后仅影响这首歌。正值提前，负值延后。", 476); }
+  u.chip(p, "file", 0, "选择歌词文件", 232, 513, 146, 34, true);
+  u.chip(p, "retry", 0, "重新匹配", 391, 513, 112, 34, false);
+  u.chip(p, "resetFile", 0, "恢复自动", 516, 513, 112, 34, false);
+  u.chip(p, "subPage", 2, "更换歌词", 642, 513, 160, 34, false);
+  u.moving(p, b.str("matchedFile"), 232, 564, 570, 30, 12, 0, p.ink, 0.72);
+}
+
+fn choices(p: u.Ui): void {
+  u.moving(p, u.title(), 232, 130, 380, 31, 18, 1, p.ink, 1);
+  if (!b.flag("searching")) { u.chip(p, "findMatches", 0, "查找版本", 678, 129, 124, 34, true); }
+  const total = b.get("matchCount");
+  const first = b.get("choicePage") * 5;
+  s.detail(p, b.str("matchSummary"), 188);
+  s.pages(p, "choicePage", 188, total, 5);
+  if (total == 0) {
+    g.rect(p.c, 232, 220, 570, 262, 17, 0, p.ink, 0.039);
+    u.glyph(p, icon.note(), 517, 290, 30, p.accent, 1);
+    u.label(p, "按当前歌曲查找其他版本", 257, 322, 520, 34, 16, 9, p.ink, 1);
+    u.label(p, "查找期间会继续显示当前歌词，也可以直接选择本地文件。", 257, 362, 520, 27, 13, 8, p.dim, 1);
+    u.chip(p, "subPage", 1, "管理匹配来源", 445, 411, 144, 32, false);
+  }
+  for (let i: i32 = 0; i < 5 && i + first < total; i++) {
+    const n = i + first;
+    const y = 239 + (i as f32) * 56;
+    const chosen = b.at("matched", n) != 0;
+    let a: f32 = 0.038;
+    let color = p.ink;
+    if (chosen) { color = p.accent; a = 0.103; }
+    if (u.hit(p, "applyMatch", n, 232, y - 25, 570, 50)) { a = a + 0.06; }
+    g.rect(p.c, 232, y - 25, 570, 50, 10, 0, color, a);
+    u.label(p, b.text("matchName", n), 248, y - 22, 425, 25, 14, 1, color, 1);
+    u.label(p, b.text("matchInfo", n), 248, y + 1, 425, 22, 12, 0, p.ink, 0.6);
+    u.label(p, b.text("matchTime", n), 681, y - 14, 66, 28, 13, 16, color, 0.83);
+    if (chosen) { u.glyph(p, icon.check(), 777, y, 16, p.accent, 1); }
+  }
+  u.moving(p, b.str("matchedFile"), 232, 497, 570, 30, 12, 0, p.ink, 0.72);
+  u.chip(p, "file", 0, "选择本地文件", 232, 544, 145, 34, false);
+  u.chip(p, "resetFile", 0, "恢复自动", 390, 544, 120, 34, false);
+  if (b.flag("qqLyrics") && !b.flag("demo") && !b.flag("searching")) {
+    u.chip(p, "pasteQQ", 0, "粘贴 QQ 歌曲链接或编号", 571, 544, 231, 34, false);
+    s.detail(p, "只查询链接内的歌曲编号，核对后点击版本应用。支持 y.qq.com 歌曲详情长链接。", 602);
+  } else {
+    u.label(p, "最多记住最近 64 首歌的版本选择", 535, 544, 267, 34, 12, 16, p.dim, 1);
+  }
+}
+
+export fn library(p: u.Ui): void {
+  s.header(p, "单曲设置与本地喜欢", 96);
+  const total = b.get("songCount");
+  s.pages(p, "songPage", 96, total, 7);
+  const start = b.get("songPage") * 7;
+  if (total == 0) {
+    u.glyph(p, icon.heart(), 517, 260, 42, p.accent, 1);
+    u.label(p, "还没有标记的歌曲", 236, 302, 563, 32, 18, 9, p.ink, 1);
+    u.label(p, "在这里找回喜欢的歌、歌词文件和单曲校准记录。", 236, 347, 563, 28, 13, 8, p.dim, 1);
+  }
+  for (let i: i32 = 0; i < 7 && start + i < total; i++) {
+    const n = start + i;
+    const y = 151 + (i as f32) * 53;
+    u.moving(p, b.text("song", n), 232, y - 14, 378, 28, 14, 0, p.ink, 1);
+    u.label(p, b.text("savedOffset", n), 617, y - 14, 99, 28, 12, 16, p.dim, 1);
+    u.button(p, "savedHeart", n, icon.heart(), 777, y, 17, 33, b.at("savedHeart", n) != 0, true);
+    s.rule(p, y + 25);
+  }
+  s.toggleAt(p, "bookmark", "标记当前歌曲", 232, 550, 265);
+  s.detail(p, "此处的喜欢只存于本机，不会同步到播放器账号。", 588);
+}
+
+fn updates(p: u.Ui): void {
+  const busy = b.flag("updateBusy");
+  const online = b.flag("updateConfigured") && !b.flag("demo");
+  s.label(p, "当前版本", 147);
+  s.detail(p, b.str("buildVersion"), 176);
+  s.detail(p, b.str("updateProvider"), 202);
+  if (online) {
+    s.toggle(p, "updateAuto", "每天自动检查一次更新", 243);
+    s.detail(p, "只请求版本清单，下载和安装需要另行确认。", 270);
+    if (!busy) { u.chip(p, "updateCheck", 0, "检查在线更新", 657, 134, 145, 36, true); }
+  } else {
+    s.detail(p, "把 XMediaBar-win-x64.json 和同批发布的 MSI 或 ZIP 放在同一文件夹。", 242);
+    s.detail(p, "选择清单会核对同目录中的安装包，缺少安装包时会检查便携包。", 269);
+  }
+  s.rule(p, 298);
+  s.header(p, "文件与版本", 334);
+  if (busy) { u.chip(p, "updateCancel", 0, "取消", 682, 317, 120, 34, false); }
+  else { u.chip(p, "updateLocal", 0, "选择本地清单", 657, 317, 145, 34, false); }
+  g.rect(p.c, 232, 370, 570, 120, 13, 0, p.ink, 0.046);
+  u.label(p, b.str("updateStatus"), 249, 380, 537, 29, 14, 1, p.ink, 0.96);
+  if (b.str("updateName").length > 0) {
+    u.label(p, b.str("updateName"), 249, 414, 535, 26, 13, 0, p.accent, 1);
+    u.label(p, b.str("updateHash"), 249, 446, 535, 27, 12, 0, p.dim, 0.98);
+  } else {
+    u.label(p, "SHA-256 相符仅说明文件与清单一致，请确认两者都来自可信渠道。", 249, 423, 535, 27, 12, 0, p.dim, 1);
+  }
+  if (b.flag("updateReady")) { u.chip(p, "updateFile", 0, "查看文件", 232, 514, 124, 35, false); }
+  if (b.flag("updateTrusted")) { u.chip(p, "updateInstall", 0, "退出并升级", 654, 514, 148, 35, true); }
+  if (online && b.flag("updateAvailable")) { u.chip(p, "updateDownload", 0, "下载安装包", 654, 514, 148, 35, true); }
+  s.detail(p, "仅同一受信任证书签名的新版 XMediaBar 安装包可在这里启动升级。", 585);
+}
+
+fn startup(p: u.Ui): void {
+  const selected = b.get("watchPlayer");
+  s.header(p, b.str("startupName"), 145);
+  u.chip(p, "watchPlayer", 0, "仅手动启动", 232, 173, 182, 35, selected == 0);
+  u.chip(p, "watchPlayer", -1, "登录 Windows 时启动", 425, 173, 221, 35, selected == -1);
+  s.rule(p, 230);
+  s.label(p, "随播放器启动", 259);
+  s.detail(p, "点选播放器即开启联动。登录后，XMBLink 会在后台等待该播放器启动，再打开胶囊。", 288);
+  s.detail(p, "仅检查当前用户所选的桌面进程，不会启动播放器。选「仅手动启动」可关闭联动。", 312);
+  for (let k: i32 = 0; k < b.get("watchCount"); k++) {
+    const x = 232 + ((k % 3) as f32) * 194;
+    const y = 339 + ((k / 3) as f32) * 38;
+    u.chip(p, "watchPlayer", k + 1, b.text("watchName", k + 1), x, y, 182, 30, selected == k + 1);
+  }
+  s.detail(p, "退出后等待播放器重新启动。可在托盘右键菜单选择「退出并暂停本次联动」。", 591);
+}
+
+export fn about(p: u.Ui): void {
+  s.header(p, "应用", 94);
+  u.chip(p, "subPage", 0, "关于", 415, 76, 105, 32, b.get("subPage") == 0);
+  u.chip(p, "subPage", 2, "启动与联动", 530, 76, 135, 32, b.get("subPage") == 2);
+  u.chip(p, "subPage", 1, "检查更新", 675, 76, 127, 32, b.get("subPage") == 1);
+  if (b.get("subPage") == 2) { startup(p); return; }
+  if (b.get("subPage") == 1) { updates(p); return; }
+  u.label(p, "XMediaBar", 232, 121, 373, 55, 34, 5, p.ink, 1);
+  u.chip(p, "projectHome", 0, "项目主页", 662, 133, 140, 34, false);
+  s.detail(p, b.str("buildVersion"), 191);
+  s.detail(p, b.str("startupName"), 237);
+  u.chip(p, "subPage", 2, "启动与联动", 662, 220, 140, 34, false);
+  s.rule(p, 273);
+  s.header(p, "致敬与许可", 302);
+  s.detail(p, "感谢 Yourkaikai 和 Melos 贡献者带来的音乐胶囊与逐字歌词灵感。", 335);
+  u.chip(p, "melosHome", 0, "Melos 主页", 662, 317, 140, 34, false);
+  s.detail(p, "XMediaBar 由 polaurs 独立实现，采用 MITNC-1.0。使用限制详见 LICENSE.txt。", 368);
+  s.rule(p, 396);
+  s.header(p, "数据与连接", 425);
+  s.detail(p, "偏好、歌词校准与本地喜欢保存在本机。默认关闭在线歌词，无遥测。", 458);
+  s.detail(p, "本程序控制已有播放器，不提供音频。桌面适配与连接选项可在媒体源中管理。", 488);
+  s.detail(p, "静音演示可预览界面与操作，不会改动本机播放器的状态。", 518);
+  if (b.flag("demo")) { u.chip(p, "live", 0, "退出静音演示", 232, 554, 141, 36, true); }
+  else { u.chip(p, "demo", 0, "进入静音演示", 232, 554, 141, 36, true); }
+  u.chip(p, "quit", 0, "退出应用", 386, 554, 117, 36, false);
+}

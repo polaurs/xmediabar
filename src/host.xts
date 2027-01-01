@@ -1,0 +1,99 @@
+// Windows service boundary. All returned strings and pixel spans are borrowed
+// for this turn of the event loop. Do not keep them across a call to step.
+import * as g from "xframe/graphics";
+import * as windows from "xframe/window";
+import * as overlay from "xframe/win/overlay";
+
+declare fn nativeBoot(): i32 from "xmb_boot";
+declare fn nativeAttach(index: i32, window: usize): boolean from "xmb_attach";
+declare fn nativeStart(): boolean from "xmb_start";
+declare fn nativeStep(delay: i32): boolean from "xmb_step";
+declare fn nativeFinish(): i32 from "xmb_finish";
+declare fn nativeGet(key: string, index: i32): i32 from "xmb_get";
+declare fn nativeMatches(title: string, detail: string, keywords: string): boolean from "xmb_matches";
+declare fn nativeReal(key: string, index: i32): f32 from "xmb_scalar";
+declare fn nativeText(key: string, index: i32, out: Ptr<string>): void from "xmb_text";
+declare fn nativeSet(key: string, value: i32): void from "xmb_set";
+declare fn nativeNext(): boolean from "xmb_next";
+declare fn nativeCommand(key: string, value: i32, view: i32): void from "xmb_command";
+declare fn nativeBegin(view: i32): boolean from "xmb_begin";
+declare fn nativeHit(view: i32, x: f32, y: f32, w: f32, h: f32, key: string, value: i32): void from "xmb_hit";
+declare fn nativeHover(view: i32, key: string, value: i32): boolean from "xmb_hover";
+declare fn nativePicture(w: Ptr<u32>, h: Ptr<u32>, serial: Ptr<usize>): Ptr<u8> from "xmb_picture";
+declare fn nativeBackground(w: Ptr<u32>, h: Ptr<u32>, serial: Ptr<usize>): Ptr<u8> from "xmb_background";
+declare fn nativePresent(view: i32, success: boolean): void from "xmb_present";
+declare fn nativeDock(): usize from "xmb_dock";
+declare fn nativeCapture(view: i32, pixels: Ptr<u8>, w: u32, h: u32): boolean from "xmb_capture";
+
+export fn boot(): i32 { unsafe(() => { return nativeBoot(); }); }
+export fn attach(view: i32, w: windows.Window): boolean {
+  unsafe(() => { return nativeAttach(view, overlay.borrowedHwnd(w)); });
+}
+export fn start(): boolean { unsafe(() => { return nativeStart(); }); }
+export fn step(delay: i32): boolean { unsafe(() => { return nativeStep(delay); }); }
+export fn finish(): i32 { unsafe(() => { return nativeFinish(); }); }
+export fn get(key: string): i32 { unsafe(() => { return nativeGet(key, 0); }); }
+export fn matches(title: string, detail: string, keywords: string): boolean {
+  unsafe(() => { return nativeMatches(title, detail, keywords); });
+}
+export fn flag(key: string): boolean { return get(key) != 0; }
+export fn at(key: string, index: i32): i32 { unsafe(() => { return nativeGet(key, index); }); }
+export fn real(key: string, index: i32): f32 { unsafe(() => { return nativeReal(key, index); }); }
+
+export fn text(key: string, index: i32): string {
+  let output = "";
+  unsafe(() => { nativeText(key, index, addressOf(output)); });
+  return output;
+}
+
+export fn str(key: string): string { return text(key, 0); }
+export fn set(key: string, value: i32): void { unsafe(() => { nativeSet(key, value); }); }
+export fn next(): boolean { unsafe(() => { return nativeNext(); }); }
+export fn command(key: string, value: i32, view: i32): void {
+  unsafe(() => { nativeCommand(key, value, view); });
+}
+export fn begin(view: i32): boolean { unsafe(() => { return nativeBegin(view); }); }
+export fn hit(view: i32, x: f32, y: f32, w: f32, h: f32, key: string, value: i32): void {
+  unsafe(() => { nativeHit(view, x, y, w, h, key, value); });
+}
+export fn hover(view: i32, key: string, value: i32): boolean {
+  unsafe(() => { return nativeHover(view, key, value); });
+}
+export fn artwork(c: g.Canvas): boolean {
+  let w: u32 = 0;
+  let h: u32 = 0;
+  let serial: usize = 0;
+  unsafe(() => {
+    const data = nativePicture(addressOf(w), addressOf(h), addressOf(serial));
+    if (w == 0 || h == 0) { return false; }
+    return g.uploadBgra(c, 0, serial, data, (w as usize) * (h as usize) * 4, w, h);
+  });
+}
+export fn background(c: g.Canvas): boolean {
+  let w: u32 = 0;
+  let h: u32 = 0;
+  let serial: usize = 0;
+  unsafe(() => {
+    const data = nativeBackground(addressOf(w), addressOf(h), addressOf(serial));
+    if (w == 0 || h == 0) { return false; }
+    return g.uploadBgra(c, 1, serial, data, (w as usize) * (h as usize) * 4, w, h);
+  });
+}
+export fn present(view: i32, c: g.Canvas, success: boolean): void {
+  let ok = success;
+  if (ok && view == 0) {
+    unsafe(() => {
+      const dock = nativeDock();
+      if (dock != 0 && !overlay.mirror(c.id, dock)) { nativeSet("dockFailed", 1); }
+    });
+  }
+  if (ok && flag("render")) {
+    let w: u32 = 0;
+    let h: u32 = 0;
+    unsafe(() => {
+      const data = overlay.frameBgra(c.id, addressOf(w), addressOf(h));
+      ok = nativeCapture(view, data, w, h);
+    });
+  }
+  unsafe(() => { nativePresent(view, ok); });
+}

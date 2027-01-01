@@ -1,0 +1,74 @@
+# Inspect our own XMediaBar build. A safe read-only session, no InstallProduct
+# or MSI action, no change to the Windows Installer registry or desktop.
+param([Parameter(Mandatory)][string]$Msi,[Parameter(Mandatory)][string]$Zip,[Parameter(Mandatory)][string]$Version)
+$ErrorActionPreference = 'Stop'
+. ./tools/Msi.ps1
+$msiPath = (Resolve-Path -LiteralPath $Msi).Path
+$zipPath = (Resolve-Path -LiteralPath $Zip).Path
+$target = Join-Path "$pwd/build/verify" ([Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory("$target/msi")
+$expected = [ordered]@{
+    XMBExe='XMediaBar.exe'; XMBHost='xmbhost.dll'; XMBLink='XMBLink.exe'; XMBHelp='START.txt'
+    XMBLicense='LICENSE.txt'; XMBRuntime='XTSC.txt'
+}
+$notices = @{ 'LICENSE.txt'='LICENSE'; 'XTSC.txt'='docs/licenses/XTSC.txt'; 'START.txt'='docs/START.txt' }
+foreach ($file in $notices.GetEnumerator()) {
+    if ((Get-FileHash -LiteralPath $file.Value).Hash -ne (Get-FileHash -LiteralPath "build/portable/$($file.Key)").Hash) {
+        throw "Missing or changed notice in portable build: $($file.Key)"
+    }
+}
+$guide = Get-Content -LiteralPath docs/START.txt -Raw -Encoding utf8
+foreach ($credit in 'https://github.com/polaurs/xmediabar','https://github.com/Yourkaikai/Melos','MITNC-1.0','GPL-3.0-or-later') {
+    if (!$guide.Contains($credit)) { throw "Missing attribution in START.txt: $credit" }
+}
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$database = Invoke-MsiMethod $installer OpenDatabase @($msiPath,0)
+$summary = Get-MsiProperty $database SummaryInformation @(0)
+if ((Get-MsiProperty $summary Property @(7)) -ne 'x64;1033' -or (Get-MsiProperty $summary Property @(15)) -ne 10) {
+    throw 'Expected a compressed x64 package with standard user privileges.'
+}
+$keys = Get-MsiColumn $database 'SELECT ~File~ FROM ~File~ ORDER BY ~Sequence~'
+if (($keys -join ',') -cne ($expected.Keys -join ',')) { throw 'Cabinet/file table order mismatch.' }
+$actions = @(Get-MsiColumn $database 'SELECT ~Action~ FROM ~InstallExecuteSequence~ ORDER BY ~Sequence~')
+if ([array]::IndexOf($actions,'AppSearch') -lt 0 -or
+    [array]::IndexOf($actions,'AppSearch') -ge [array]::IndexOf($actions,'LaunchConditions')) {throw 'Missing Windows build lookup'}
+if ('InstallFiles' -notin $actions -or 'RemoveFiles' -notin $actions -or $actions[-1] -ne 'InstallFinalize') {
+    throw 'Incomplete execution sequence.'
+}
+$view = Invoke-MsiMethod $database OpenView @("SELECT ~Data~ FROM ~_Streams~ WHERE ~Name~='payload.cab'".Replace('~',[char]96))
+[void](Invoke-MsiMethod $view Execute)
+$record = Invoke-MsiMethod $view Fetch
+$size = Get-MsiProperty $record DataSize @(1)
+$stream = Invoke-MsiMethod $record ReadStream @(1,$size,1)
+[void](Invoke-MsiMethod $view Close)
+[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($record)
+[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($summary)
+if ($stream.Length -ne $size) { throw 'Partial cabinet read.' }
+[IO.File]::WriteAllBytes("$target/payload.cab",[Text.Encoding]::Latin1.GetBytes($stream))
+$readback = & expand.exe '-F:*' "$target/payload.cab" "$target/msi"
+if ($LASTEXITCODE) { throw "Cabinet expansion failed. $readback" }
+$safe = Invoke-MsiMethod $installer OpenPackage @($msiPath,1)
+if ((Get-MsiProperty $safe Property @('ProductVersion')) -ne $Version.Split('-')[0]) { throw 'Incorrect product version.' }
+if ((Get-MsiProperty $safe Property @('ALLUSERS')) -ne '') { throw 'Expected a per-user package.' }
+[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($safe)
+[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database)
+[IO.Compression.ZipFile]::ExtractToDirectory($zipPath, "$target/portable")
+foreach ($entry in $expected.GetEnumerator()) {
+    $path = "build/portable/$($entry.Value)"
+    $hash = (Get-FileHash -LiteralPath $path).Hash
+    $msiFile = "$target/msi/$($entry.Key)"
+    $zipFile = "$target/portable/$($entry.Value)"
+    if ($hash -ne (Get-FileHash -LiteralPath $msiFile).Hash -or $hash -ne (Get-FileHash -LiteralPath $zipFile).Hash) {
+        throw "Package differs from build output for $path"
+    }
+}
+$start = [Diagnostics.ProcessStartInfo]::new("$target/portable/XMediaBar.exe", '--smoke')
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.WorkingDirectory = "$target/portable"
+$process = [Diagnostics.Process]::Start($start)
+try {
+    if (!$process.WaitForExit(15000) -or $process.ExitCode -ne 0) { throw 'Portable GUI smoke failed.' }
+} finally { $process.Dispose() }
+Write-Host "Verified MSI safe-open, MSI and ZIP payload hashes, and isolated portable GUI launch."

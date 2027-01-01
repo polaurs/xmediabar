@@ -1,0 +1,199 @@
+import { math } from "std";
+import * as g from "xframe/graphics";
+import * as f from "./field";
+import * as u from "../ui";
+
+fn reflection(s: f.Field, x: f32, y: f32, color: u32): void {
+  const stop = f.count(s, 68);
+  for (let i: i32 = 0; i < stop; i++) {
+    const d = f.wrap(f.seed(i) + s.t * 0.012);
+    const t = d * d;
+    const xx = x + (f.seed(i + 2) - 0.5) * (0.06 + t * 0.24) + 0.018 * math.sin(s.t + d * 23);
+    const yy = y + (1 - y) * t;
+    const w = 0.002 + f.seed(i + 17) * 0.036;
+    f.beam(s, xx - w, yy, xx + w, yy, u.max(0.6, s.d * (0.0016 + 0.002 * t)), color, (1 - d) * 0.46);
+  }
+}
+
+export fn dusk(s: f.Field): void {
+  const t = s.t * 0.09;
+  const sky = g.rgb(248, 142, 98);
+  const sun = g.rgb(255, 226, 166);
+  f.base(s, g.rgb(36, 68, 96), g.rgb(49, 29, 62));
+  f.glow(s, 0.48, 0.43, 0.85, 0.54, sky, 0.92);
+  f.glow(s, 0.46, 0.34, 0.42, 0.42, sun, 0.55);
+  const x = 0.455 + 0.035 * math.sin(t);
+  f.disk(s, x, 0.326, 0.092, 0, sun, 0.94);
+  f.stars(s, 67, 0.27, sun, 0.52);
+  for (let i: i32 = 0; i < 5; i++) {
+    const k = (i as f32) / 5;
+    const shade = u.mix(g.rgb(179, 110, 112), g.rgb(16, 31, 62), k);
+    f.band(s, 0.435 + k * 0.18, 0.072, 1.84 * (i as f32) + 0.3 * t, 8 + k * 3, -0.016, shade, 0.97, 0);
+  }
+  f.layer(s, 0, 0.635, 1, 0.37, g.rgb(21, 33, 58), 1);
+  f.glow(s, x, 0.64, 0.51, 0.22, sky, 0.43);
+  reflection(s, x, 0.638, sun);
+  f.band(s, 0.96, 0.06, 3 + 0.18 * t, 8, -0.09, g.rgb(8, 20, 43), 0.94, 0);
+}
+
+export fn north(s: f.Field): void {
+  const green = g.rgb(72, 239, 177);
+  const blue = g.rgb(106, 112, 246);
+  f.base(s, g.rgb(9, 19, 51), g.rgb(13, 64, 77));
+  f.stars(s, 155, 0.7, g.rgb(213, 242, 255), 0.86);
+  const stop = f.count(s, 84);
+  for (let i: i32 = 0; i < stop; i++) {
+    const u1 = (i as f32) / (stop as f32);
+    const t = u1 * 6.4 + s.t * 0.24;
+    const y = 0.31 + math.sin(t) * 0.17 + 0.055 * math.cos(3 * t);
+    const color = u.mix(green, blue, f.wave(t * 0.84));
+    let opacity: f32 = 0.16;
+    if (s.small) { opacity = 0.32; }
+    f.glow(s, u1, y, 0.065, 0.41, color, opacity);
+    f.beam(s, u1 + 0.05, y - 0.32, u1, y + 0.06, s.w * 0.0021, color, f.seed(i) * 0.17);
+  }
+  f.band(s, 0.7, 0.06, 5, 12, -0.04, g.rgb(20, 42, 64), 0.9, 0);
+  f.band(s, 0.74, 0.07, 1, 9, 0.07, g.rgb(7, 22, 39), 1, 0);
+}
+
+export fn rain(s: f.Field): void {
+  f.base(s, g.rgb(24, 44, 74), g.rgb(26, 20, 42));
+  const warm = g.rgb(255, 174, 98);
+  const cold = g.rgb(74, 157, 227);
+  const n = f.count(s, 37);
+  for (let i: i32 = 0; i < n; i++) {
+    const x = f.seed(i + 49);
+    const y = 0.49 + 0.43 * f.seed(i + 27) + 0.014 * math.sin(i as f32);
+    const r = 0.018 + 0.083 * f.seed(i);
+    let color = cold;
+    if (i % 3 == 0) { color = warm; }
+    f.glow(s, x, y, r * 1.9, r * 2.3, color, 0.38);
+    f.disk(s, x, y, r * 0.7, 0, color, 0.16 + 0.16 * f.wave(s.t + 12 * x));
+  }
+  const drops = f.count(s, 123);
+  for (let j: i32 = 0; j < drops; j++) {
+    const x = f.seed(j);
+    const r = f.seed(j + 7);
+    const y = f.wrap(f.seed(j + 51) + s.t * (0.045 + 0.29 * r * r));
+    const length = 0.009 + r * r * 0.12;
+    f.beam(s, x, y, x + length * 0.09, y - length, 0.53 + r, g.rgb(147, 194, 223), 0.06 + 0.28 * r);
+    f.disk(s, x, y, 0.0016 + r * 0.0012, 0, g.rgb(211, 236, 255), 0.31);
+  }
+}
+
+export fn tide(s: f.Field): void {
+  f.base(s, g.rgb(4, 32, 66), g.rgb(17, 104, 130));
+  f.glow(s, 0.27, 0.4, 0.54, 0.6, g.rgb(58, 221, 191), 0.52);
+  const stop = f.count(s, 38);
+  for (let i: i32 = 0; i < stop; i++) {
+    const k = (i as f32) / (stop as f32);
+    const color = u.mix(g.rgb(90, 255, 225), g.rgb(91, 136, 251), k);
+    f.band(s, 0.38 + 0.39 * k, 0.19, s.t * 0.29 + k * 2.4, 6, -0.21, color, 0.4 - k * 0.29, 1.1);
+  }
+}
+
+export fn orbit(s: f.Field): void {
+  const star = g.rgb(252, 197, 108);
+  f.base(s, g.rgb(19, 12, 24), g.rgb(66, 32, 38));
+  f.stars(s, 150, 1, star, 0.8);
+  f.glow(s, 0.48, 0.47, 0.54, 0.78, g.rgb(238, 125, 38), 0.36);
+  for (let n: i32 = 0; n < 12; n++) {
+    const k = (n as f32) / 12;
+    const a = 4.8 * (n as f32) + s.t * (0.31 - k * 0.24);
+    const r = 0.09 + 0.84 * k;
+    const x = 0.48 + math.cos(a) * r * s.d / s.w;
+    const y = 0.47 + math.sin(a) * r * s.d / s.h;
+    f.disk(s, 0.48, 0.47, r, 0.82, star, 0.32);
+    f.disk(s, x, y, 0.006 + 0.01 * k, 0, star, 0.94);
+    f.glow(s, x, y, 0.05, 0.077, star, 0.61);
+    if (n % 3 == 0) { f.beam(s, 0.48, 0.47, x, y, 0.82, star, 0.29); }
+  }
+}
+
+export fn petal(s: f.Field): void {
+  const pink = g.rgb(251, 158, 190);
+  f.base(s, g.rgb(73, 33, 71), g.rgb(40, 29, 56));
+  f.glow(s, 0.32, 0.18, 0.85, 0.79, pink, 0.49);
+  const n = f.count(s, 69);
+  for (let i: i32 = 0; i < n; i++) {
+    const phase = f.seed(i + 1);
+    const t = s.t * 0.46 + 12 * phase;
+    const y = f.wrap(f.seed(i) + s.t * (0.02 + 0.038 * phase));
+    const x = f.wrap(f.seed(i + 8) + y * 0.21 + 0.05 * math.sin(t));
+    const w = (0.009 + phase * 0.011) * (0.4 + 0.6 * f.wave(t));
+    const h = (0.02 + phase * 0.02) * math.sin(t * 1.28);
+    f.ribbon(s, x - w, y, x + w, y + h, x + w * 0.3, y - 0.005, x, y - h * 0.34, pink, 0.18 + 0.56 * phase);
+    if (i % 5 == 0) { f.glow(s, x, y, 0.031, 0.065, pink, 0.41); }
+  }
+}
+
+export fn horizon(s: f.Field): void {
+  const pink = g.rgb(243, 88, 162);
+  const sky = g.rgb(32, 18, 68);
+  f.base(s, sky, g.rgb(95, 47, 116));
+  f.stars(s, 95, 0.51, pink, 1);
+  f.glow(s, 0.5, 0.41, 0.51, 0.58, pink, 0.55);
+  f.disk(s, 0.5, 0.435, 0.221, 0, g.rgb(253, 166, 91), 0.92);
+  for (let i: i32 = 0; i < 11; i++) {
+    const k = (i as f32) * 0.1;
+    f.layer(s, 0.25, 0.335 + k * 0.247, 0.5, 0.003 + k * 0.014, sky, 0.78);
+  }
+  f.band(s, 0.565, 0.042, 3.3, 18, -0.003, sky, 1, 0);
+  f.layer(s, 0, 0.61, 1, 0.39, sky, 1);
+  for (let j: i32 = -11; j < 12; j++) {
+    const delta = (j as f32) / 10;
+    f.beam(s, 0.5 + delta * 0.13, 0.61, 0.5 + delta, 1, 1.1, pink, 0.57);
+  }
+  for (let l: i32 = 0; l < 12; l++) {
+    const depth = f.wrap((l as f32) / 12 + s.t * 0.043);
+    const y = 0.61 + depth * depth * 0.4;
+    f.beam(s, 0, y, 1, y, 1.4, pink, 0.69);
+  }
+  f.glow(s, 0.5, 0.61, 0.53, 0.076, pink, 0.74);
+}
+
+export fn glass(s: f.Field): void {
+  const ice = g.rgb(139, 243, 243);
+  const purple = g.rgb(171, 89, 250);
+  f.base(s, g.rgb(15, 52, 82), g.rgb(39, 26, 68));
+  f.glow(s, 0.61 + 0.2 * math.sin(s.t * 0.22), 0.52, 0.54, 0.9, purple, 0.67);
+  for (let i: i32 = -5; i < 17; i++) {
+    const phase = (i as f32) * 0.3;
+    const x = phase / 4 + math.sin(s.t * 0.19 + phase) * 0.04;
+    const w = 0.043 + 0.021 * f.wave(phase * 7);
+    const dx = 0.32 + 0.16 * math.sin(phase + s.t * 0.15);
+    const color = u.mix(ice, purple, f.wave(phase - 2));
+    f.ribbon(s, x, 0, x + w, 0, x + dx + w * 0.7, 1, x + dx, 1, color, 0.18 + 0.21 * f.wave(phase * 3));
+    f.beam(s, x, 0, x + dx, 1, 1.8, ice, 0.26);
+  }
+}
+
+export fn ink(s: f.Field): void {
+  const white = g.rgb(213, 222, 211);
+  f.base(s, g.rgb(62, 88, 94), g.rgb(116, 145, 141));
+  f.glow(s, 0.44, 0.34, 0.69, 0.58, white, 0.7);
+  f.disk(s, 0.47, 0.26, 0.065, 0, g.rgb(248, 156, 131), 0.83);
+  for (let i: i32 = 0; i < 8; i++) {
+    const k = (i as f32) / 8;
+    const color = u.mix(g.rgb(111, 136, 142), g.rgb(6, 27, 35), k);
+    const y = 0.37 + 0.63 * k;
+    f.band(s, y, 0.102, (i as f32) * 3 + s.t * 0.044, 11 - k * 5, -0.108, color, 1, 0);
+    f.glow(s, 0.5 + math.sin(k * 14 + s.t * 0.13) * 0.34, y, 0.76, 0.12, white, 0.37);
+  }
+}
+
+export fn moon(s: f.Field): void {
+  const silver = g.rgb(172, 208, 251);
+  const dark = g.rgb(8, 20, 47);
+  f.base(s, g.rgb(12, 30, 52), g.rgb(38, 69, 138));
+  f.stars(s, 131, 0.6, silver, 1);
+  f.glow(s, 0.46, 0.31, 0.43, 0.51, silver, 0.52);
+  f.disk(s, 0.46, 0.31, 0.112, 0, silver, 1);
+  f.layer(s, 0, 0.6, 1, 0.4, dark, 0.84);
+  f.glow(s, 0.46, 0.62, 0.3, 0.31, silver, 0.44);
+  reflection(s, 0.46, 0.6, silver);
+  for (let i: i32 = 0; i < 12; i++) {
+    const r = f.wrap((i as f32) / 12 + s.t * 0.045);
+    g.oval(s.c, s.x + 0.46 * s.w, s.y + 0.72 * s.h, s.w * (0.008 + r * 0.62), s.h * (0.003 + r * 0.103), 1.4, silver, 0.45 * (1 - r));
+  }
+}

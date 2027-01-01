@@ -1,0 +1,193 @@
+import * as g from "xframe/graphics";
+import * as u from "../ui";
+import * as b from "../host";
+import * as icon from "../icons";
+import * as s from "./parts";
+import * as guide from "./guide";
+import * as control from "../controls";
+
+export fn sources(p: u.Ui): void {
+  s.header(p, "播放器", 94);
+  u.chip(p, "subPage", 0, "选择来源", 310, 76, 92, 32, b.get("subPage") == 0);
+  u.chip(p, "subPage", 6, "QQ 音乐", 410, 76, 92, 32, b.get("subPage") == 6);
+  u.chip(p, "subPage", 1, "连接选项", 510, 76, 92, 32, b.get("subPage") == 1);
+  u.chip(p, "subPage", 2, "Spotify", 610, 76, 92, 32, b.get("subPage") == 2);
+  u.chip(p, "subPage", 3, "连接指引", 710, 76, 92, 32, b.get("subPage") >= 3 && b.get("subPage") <= 5);
+  if (b.get("subPage") == 6) { qqMusic(p); return; }
+  if (b.get("subPage") >= 3) { guide.details(p, b.get("subPage")); return; }
+  if (b.get("subPage") == 2) { spotify(p); return; }
+  if (b.get("subPage") == 1) {
+    s.toggle(p, "desktop", "桌面播放器适配", 148);
+    s.detail(p, "使用 AIMP、已运行的 iTunes、播放器标题和辅助功能接口。关闭后只保留系统会话与已启用的接口。", 180);
+    s.toggle(p, "other", "允许手动选择浏览器和其他媒体会话", 232);
+    s.detail(p, "自动跟随仅匹配音乐播放器。选择浏览器后，标题也可能用于已开启的在线歌词查询。", 264);
+    s.toggle(p, "beefweb", "foobar2000 · BeefWeb", 317);
+    s.detail(p, "在播放器中安装并开启 BeefWeb 组件，地址为 127.0.0.1 端口 8880。", 349);
+    s.toggle(p, "lx", "洛雪音乐 · OpenAPI", 401);
+    s.detail(p, "先在洛雪设置中开启本机服务，使用默认端口 23330。", 433);
+    s.rule(p, 461);
+    s.toggle(p, "notify", "切换歌曲时显示系统通知", 503);
+    s.detail(p, "通知包含歌名与歌手，专注和全屏时自动静默。", 535);
+    u.chip(p, "refresh", 0, "重新连接", 690, 565, 112, 33, false);
+    return;
+  }
+  const total = b.get("sources");
+  const first = b.get("sourcePage") * 5;
+  if (b.flag("demo")) {
+    s.label(p, "正在使用静音演示", 145);
+    u.chip(p, "live", 0, "连接实际播放器", 656, 129, 146, 32, true);
+  } else {
+    u.chip(p, "source", -1, "自动跟随", 232, 129, 121, 32, b.flag("auto"));
+    u.chip(p, "refresh", 0, "重新连接", 365, 129, 112, 32, false);
+    s.pages(p, "sourcePage", 145, total, 5);
+  }
+  if (total == 0) {
+    g.rect(p.c, 232, 186, 570, 242, 16, 0, p.ink, 0.046);
+    u.glyph(p, icon.note(), 517, 250, 34, p.accent, 1);
+    u.label(p, b.str("status"), 248, 282, 538, 34, 16, 9, p.ink, 0.97);
+    u.label(p, "在播放器中打开系统媒体控制（SMTC），再播放一首歌。", 248, 327, 538, 30, 13, 8, p.ink, 0.62);
+    u.chip(p, "demo", 0, "试用静音演示", 450, 372, 134, 32, true);
+  }
+  for (let i: i32 = 0; i < 5 && i + first < total; i++) {
+    const n = i + first;
+    const y = 212 + (i as f32) * 60;
+    const selected = b.at("chosen", n) != 0;
+    const playing = b.at("sourcePlaying", n) != 0;
+    let color = p.ink;
+    let a: f32 = 0.041;
+    if (selected) { a = 0.096; color = p.accent; }
+    if (!b.flag("demo") && u.hit(p, "source", n, 232, y - 26, 570, 52)) { a = a + 0.07; }
+    g.rect(p.c, 232, y - 26, 570, 52, 11, 0, color, a);
+    u.glyph(p, icon.note(), 258, y, 18, color, 0.89);
+    u.label(p, b.text("source", n), 284, y - 17, 219, 34, 14, 1, color, 1);
+    if (playing) { u.label(p, "播放中", 598, y - 14, 93, 28, 12, 0, p.dim, 1); }
+    if (selected) { u.glyph(p, icon.check(), 775, y, 17, p.accent, 1); }
+  }
+  s.rule(p, 499);
+  if (b.flag("demo")) {
+    s.detail(p, "演示包含三张原创封面和逐字操作说明，不会发出声音或保存设置。", 532);
+  } else {
+    s.detail(p, b.str("capability"), 532);
+    u.chip(p, "subPage", 3, "找不到歌名？查看连接指引", 232, 558, 224, 34, false);
+  }
+}
+
+fn qqMusic(p: u.Ui): void {
+  s.header(p, "系统媒体传输控件  ·  SMTC", 148);
+  s.detail(p, "在 QQ 音乐的「设置 → 常规设置 → 通知」中打开系统媒体传输控件，然后切换歌曲。", 180);
+  g.rect(p.c, 232, 205, 570, 103, 14, 0, p.ink, 0.046);
+  u.label(p, b.str("qqConnection"), 248, 214, 534, 27, 14, 1, p.ink, 0.95);
+  if (b.flag("demo")) {
+    u.chip(p, "live", 0, "退出演示并连接", 248, 254, 180, 34, true);
+  } else {
+    u.chip(p, "source", -2, "固定 QQ 音乐 SMTC", 248, 254, 192, 34, b.flag("qqPinned"));
+    u.chip(p, "source", -1, "自动跟随", 452, 254, 124, 34, b.flag("auto"));
+    u.chip(p, "refresh", 0, "重新连接", 667, 254, 119, 34, false);
+  }
+  s.header(p, "QQ 音乐歌词", 344);
+  s.detail(p, "SMTC 提供曲名和进度。开启下方选项后，仅将 QQ 音乐会话的曲名、歌手和编号发给 QQ 音乐。", 377);
+  s.detail(p, "本地文件优先。此选项会替换原先的在线来源，其他播放器只使用本机歌词。", 402);
+  u.chip(p, "sourceOrder", 7, "仅为 QQ 音乐 SMTC 联网", 232, 429, 221, 36, b.get("sourceOrder") == 7);
+  u.chip(p, "sourceOrder", 0, "关闭在线匹配", 463, 429, 148, 36, b.get("sourceOrder") == 0);
+  u.chip(p, "lyricTab", 1, "来源与排序", 654, 429, 148, 36, b.get("sourceOrder") > 0 && b.get("sourceOrder") != 7);
+  s.rule(p, 495);
+  if (b.flag("qqSelected")) {
+    s.lyricOrigin(p, 522);
+    u.chip(p, "retry", 0, "重新匹配", 232, 553, 128, 36, false);
+    u.chip(p, "lyricTab", 2, "更换歌词版本", 372, 553, 149, 36, false);
+    u.chip(p, "file", 0, "选择本地歌词", 654, 553, 148, 36, false);
+  } else {
+    s.detail(p, "固定后会等待 QQ 音乐上线，不会切到其他播放器。没有公开歌词时可指定本地 LRC。", 526);
+    u.chip(p, "lyricTab", 3, "管理本地歌词目录", 232, 553, 171, 36, false);
+  }
+}
+
+fn spotify(p: u.Ui): void {
+  const linked = b.flag("spotifyLinked");
+  const busy = b.flag("spotifyBusy");
+  s.label(p, "Spotify Connect", 151);
+  s.detail(p, "将桌面端的红心同步到音乐库。需要 Spotify 开发者应用及有权使用此应用的账号。", 184);
+  s.detail(p, "在应用设置中登记以下回调地址，再粘贴公开的 Client ID。请勿提供 Client Secret。", 211);
+  g.rect(p.c, 232, 234, 570, 94, 12, 0, p.ink, 0.047);
+  u.label(p, b.str("spotifyRedirect"), 248, 242, 390, 30, 14, 0, p.ink, 0.94);
+  u.label(p, b.str("spotifyClient"), 248, 287, 390, 30, 14, 0, p.dim, 0.96);
+  u.chip(p, "spotifyCopy", 0, "复制回调", 655, 241, 135, 32, false);
+  u.chip(p, "spotifyPaste", 0, "粘贴 Client ID", 655, 286, 135, 32, false);
+  if (busy) {
+    u.chip(p, "spotifyCancel", 0, "取消", 232, 352, 134, 34, false);
+  } else {
+    if (!linked || b.flag("spotifyClient")) {
+      u.chip(p, "spotifyAuth", 0, "浏览器授权", 232, 352, 134, 34, b.flag("spotifyClient"));
+    }
+    if (linked) {
+      u.chip(p, "spotifyCheck", 0, "刷新状态", 379, 352, 110, 34, false);
+      u.chip(p, "spotifyClear", 0, "断开并清除授权", 648, 352, 154, 34, false);
+    }
+  }
+  u.label(p, b.str("spotifyInfo"), 232, 398, 570, 30, 14, 1, p.accent, 1);
+  s.rule(p, 445);
+  if (b.flag("spotifyCandidate")) {
+    u.label(p, b.str("spotifyCandidate"), 232, 461, 392, 34, 15, 1, p.ink, 1);
+    u.chip(p, "spotifyBind", 0, "确认绑定此设备", 646, 461, 156, 34, true);
+  } else {
+    u.label(p, b.str("spotifyDevice"), 232, 461, 392, 34, 15, 1, p.ink, 1);
+    if (linked && !busy) { u.chip(p, "spotifyInspect", 0, "识别当前设备", 646, 461, 156, 34, true); }
+  }
+  s.detail(p, "请先在本机播放并选择 Spotify。确认设备后，仅在设备与歌曲均匹配时同步收藏。", 525);
+  s.detail(p, "授权允许读取播放状态、读取及修改音乐库。刷新令牌由 Windows 当前用户加密保存。", 552);
+  s.detail(p, "断开会移除本机授权文件。要撤销服务端权限，请前往 Spotify 账号的应用管理。", 579);
+}
+
+export fn audio(p: u.Ui): void {
+  s.header(p, "声音", 94);
+  s.tabs(p, "应用合成器", "输出设备");
+  if (b.get("subPage") == 1) {
+    const count = b.get("deviceCount");
+    const first = b.get("devicePage") * 3;
+    s.detail(p, "点击设备会更改 Windows 默认播放输出。通话设备保持不变。", 151);
+    s.pages(p, "devicePage", 151, count, 3);
+    for (let i: i32 = 0; i < 3 && i + first < count; i++) {
+      const n = first + i;
+      const y = 218 + (i as f32) * 68;
+      const active = b.at("chosenDevice", n) != 0;
+      let a: f32 = 0.05;
+      let color = p.ink;
+      if (active) { color = p.accent; a = 0.14; }
+      if (u.hit(p, "device", n, 232, y - 28, 570, 56)) { a = a + 0.06; }
+      g.rect(p.c, 232, y - 28, 570, 56, 12, 0, color, a);
+      u.glyph(p, icon.volume(), 259, y, 17, color, 1);
+      u.label(p, b.text("device", n), 287, y - 16, 449, 32, 14, 0, color, 1);
+      if (active) { u.glyph(p, icon.check(), 775, y, 17, color, 1); }
+    }
+    if (count == 0) { s.detail(p, "未检测到可用输出设备", 218); }
+    s.rule(p, 422);
+    s.header(p, "空间音效", 466);
+    s.detail(p, "在 Windows 声音设置中打开设备属性，可以调整空间音效。", 503);
+    u.chip(p, "sound", 0, "打开系统声音设置", 232, 546, 171, 34, true);
+    return;
+  }
+  const total = b.get("mixCount");
+  const first = b.get("mixPage") * 4;
+  s.detail(p, "点击扬声器图标静音，拖动滑杆单独调整每个应用。", 148);
+  s.pages(p, "mixPage", 148, total, 4);
+  if (total == 0) { s.detail(p, "当前没有可调节的音频会话", 218); }
+  for (let i: i32 = 0; i < 4 && first + i < total; i++) {
+    const n = first + i;
+    const y = 206 + (i as f32) * 54;
+    const volume = b.at("mixVolume", n);
+    const muted = b.at("mixMuted", n) != 0;
+    const playing = b.at("mixPlaying", n) != 0;
+    let a: f32 = 0.63;
+    if (playing) { a = 1; }
+    u.label(p, b.text("mixName", n), 232, y - 14, 224, 28, 14, 0, p.ink, a);
+    control.volume(p, 493, y, 224, volume, n, muted);
+    u.label(p, b.text("percent", volume), 745, y - 15, 57, 30, 14, 20, p.ink, 0.88);
+  }
+  s.rule(p, 405);
+  s.label(p, "每格滚轮调节", 450);
+  s.slider(p, 6, "wheel", 450, 1, 10, "percent");
+  s.label(p, "频谱分析", 507);
+  s.choices(p, "spectrum", 507, "关闭", "当前播放器", "系统混音", "");
+  s.detail(p, "频谱只在播放时分析声音，不保存音频。系统混音包含其他应用的声音。", 557);
+  s.detail(p, "部分 Windows 版本不支持按应用分析频谱。此时可手动切换为系统混音。", 583);
+}

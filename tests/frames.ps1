@@ -1,0 +1,55 @@
+# Read back only the off-screen DIBs emitted during this build.
+param([Parameter(Mandatory)][datetime]$Since,[string]$Folder='build/shots')
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Drawing
+$shots = @(Get-ChildItem -LiteralPath $Folder -Filter '*.png' | Where-Object LastWriteTimeUtc -ge $Since)
+if ($shots.Count -ne 152) { throw "Expected 152 new images, got $($shots.Count)" }
+$scenes = @($shots | Where-Object Name -Like 'scene-*')
+if ($scenes.Count -ne 29 -or @($scenes | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 29) {
+    throw 'The 29 full-sized scenes must be different.'
+}
+$expected = @{
+    '01-bar.png'='368x42'; '04-bar.png'='736x84'; '01-panel.png'='420x554'; '04-panel.png'='630x831'
+    '01-card.png'='376x478'; '02-card.png'='376x150'; '01-game.png'='360x38'; '02-game.png'='380x48'
+    '01-focus.png'='1140x696'; '04-focus.png'='836x540'; '06-focus.png'='646x918'
+    '01-settings.png'='836x636'; '10-focus.png'='1140x696'
+    '30-float.png'='220x48'; '31-float.png'='531x201'; '32-float.png'='465x99'
+    '33-float.png'='380x44'; '34-peek.png'='324x118'; '34-panel.png'='376x150'
+    '35-panel.png'='420x368'; '38-float.png'='208x66'; '41-float.png'='328x96'
+    '23-float.png'='108x108'; '37-deck.png'='412x544'; '38-deck.png'='309x408'; '39-deck.png'='618x816'
+    '42-focus.png'='1140x696'; '43-focus.png'='1140x696'
+    '44-settings.png'='836x636'; '45-settings.png'='836x636'
+    '46-settings.png'='836x636'
+    '47-settings.png'='836x636'; '48-settings.png'='836x636'; '49-settings.png'='1254x954'
+    '50-settings.png'='836x636'; '51-settings.png'='836x636'
+    '50-peek.png'='272x76'; '51-peek.png'='272x76'; '52-peek.png'='408x114'
+    '53-settings.png'='836x636'; '62-settings.png'='836x636'
+    '63-settings.png'='1254x954'; '64-settings.png'='836x636'
+    '65-settings.png'='836x636'; '66-settings.png'='836x636'
+    '67-settings.png'='1254x954'; '68-settings.png'='836x636'; '69-settings.png'='836x636'
+}
+$effects = @(54..61 | ForEach-Object { $expected["$_-focus.png"]='1140x696'; "$_-focus.png" })
+if (@($shots | Where-Object Name -In $effects | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 8) {
+    throw 'The eight lyric effects over the same scene must be different.'
+}
+foreach ($required in $expected.Keys) { if ($required -notin $shots.Name) { throw "Missing $required" } }
+foreach ($shot in $shots) {
+    $image=[System.Drawing.Bitmap]::new($shot.FullName)
+    try {
+        $size = "$($image.Width)x$($image.Height)"
+        if ($expected.ContainsKey($shot.Name) -and $size -ne $expected[$shot.Name]) {
+            throw "Wrong size ($size) in $($shot.Name)"
+        }
+        if ($shot.Name -eq '43-focus.png') {
+            if ($image.GetPixel(0,0).A -lt 245) { throw 'Fullscreen background has a transparent corner' }
+        } elseif ($image.GetPixel(0,0).A -gt 18) { throw "Missing rounded corner in $($shot.Name)" }
+        $colors = [Collections.Generic.HashSet[int]]::new()
+        for ($y=1; $y -lt $image.Height; $y += [Math]::Max(1,[int]($image.Height / 19))) {
+            for ($x=1; $x -lt $image.Width; $x += [Math]::Max(1,[int]($image.Width / 29))) {
+                [void]$colors.Add($image.GetPixel($x,$y).ToArgb())
+            }
+        }
+        if ($colors.Count -lt 14) { throw "Unexpectedly flat pixels in $($shot.Name)" }
+    } finally { $image.Dispose() }
+}
+Write-Host "$($shots.Count) fresh images, 29 scenes, 8 lyric effects, viewport sizes and transparent corners passed."

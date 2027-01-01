@@ -1,0 +1,70 @@
+import * as f from "./scenes/field";
+import * as sky from "./scenes/sky";
+import * as light from "./scenes/light";
+import * as object from "./scenes/object";
+
+export fn name(id: i32): string {
+  if (id == 0) { return "山海暮光"; }
+  if (id == 1) { return "北境流萤"; }
+  if (id == 2) { return "雨中街灯"; }
+  if (id == 3) { return "深海潮线"; }
+  if (id == 4) { return "琥珀星盘"; }
+  if (id == 5) { return "绯樱如雪"; }
+  if (id == 6) { return "霓虹电台"; }
+  if (id == 7) { return "棱镜折光"; }
+  if (id == 8) { return "远山松烟"; }
+  if (id == 9) { return "月色微澜"; }
+  if (id == 10) { return "薄荷气泡"; }
+  if (id == 11) { return "流沙金焰"; }
+  if (id == 12) { return "声纹轨道"; }
+  if (id == 13) { return "森林夜灯"; }
+  if (id == 14) { return "星河漫游"; }
+  if (id == 15) { return "群青折扇"; }
+  if (id == 16) { return "午后光影"; }
+  if (id == 17) { return "青金万华"; }
+  if (id == 18) { return "晴空云絮"; }
+  if (id == 19) { return "城市深夜"; }
+  if (id == 20) { return "冬日初雪"; }
+  if (id == 21) { return "流光隧道"; }
+  if (id == 22) { return "风过麦浪"; }
+  if (id == 23) { return "心跳脉冲"; }
+  if (id == 24) { return "黑胶唱片"; }
+  if (id == 25) { return "晨露织网"; }
+  if (id == 26) { return "蓝色等高线"; }
+  if (id == 27) { return "蝶翼之梦"; }
+  if (id == 28) { return "专辑流彩"; }
+  return "";
+}
+
+export fn draw(field: f.Field, id: i32): void {
+  if (id == 0) { sky.dusk(field); return; }
+  if (id == 1) { sky.north(field); return; }
+  if (id == 2) { sky.rain(field); return; }
+  if (id == 3) { sky.tide(field); return; }
+  if (id == 4) { sky.orbit(field); return; }
+  if (id == 5) { sky.petal(field); return; }
+  if (id == 6) { sky.horizon(field); return; }
+  if (id == 7) { sky.glass(field); return; }
+  if (id == 8) { sky.ink(field); return; }
+  if (id == 9) { sky.moon(field); return; }
+  if (id == 10) { light.bubbles(field); return; }
+  if (id == 11) { light.sand(field); return; }
+  if (id == 12) { light.audioRing(field); return; }
+  if (id == 13) { light.fireflies(field); return; }
+  if (id == 14) { light.galaxy(field); return; }
+  if (id == 15) { light.fan(field); return; }
+  if (id == 16) { light.windowLight(field); return; }
+  if (id == 17) { light.kaleidoscope(field); return; }
+  if (id == 18) { light.clouds(field); return; }
+  if (id == 19) { light.city(field); return; }
+  if (id == 20) { object.snow(field); return; }
+  if (id == 21) { object.tunnel(field); return; }
+  if (id == 22) { object.wheat(field); return; }
+  if (id == 23) { object.pulse(field); return; }
+  if (id == 24) { object.vinyl(field); return; }
+  if (id == 25) { object.dew(field); return; }
+  if (id == 26) { object.contour(field); return; }
+  if (id == 27) { object.wings(field); return; }
+  if (id == 28) { object.album(field); return; }
+  sky.dusk(field);
+}

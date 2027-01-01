@@ -1,0 +1,181 @@
+// Two centered forms of the independent capsule. They use the same media
+// actions and cue clock as the taskbar, even when both windows are visible.
+import * as g from "xframe/graphics";
+import * as u from "./ui";
+import * as b from "./host";
+import * as icon from "./icons";
+import * as control from "./controls";
+import * as lyric from "./lyric_view";
+import * as timing from "./timing";
+
+fn surface(p: u.Ui, radius: f32, amount: f32): void {
+  const black = g.rgb(0, 0, 0);
+  for (let i: i32 = 0; i < 4; i++) {
+    const offset = (i as f32) + 0.5;
+    g.rect(p.c, offset, offset + 1, p.w - 2 * offset, p.h - 2 * offset - 1, radius + 4 - offset, 1.1, black, 0.026 * offset * amount);
+  }
+  if (g.roundClip(p.c, 4, 3, p.w - 8, p.h - 8, radius)) {
+    g.gradient(p.c, 4, 3, p.w - 8, p.h - 8, 0, u.mix(p.base, p.tone, 0.09), p.base, amount, false);
+    u.glow(p, 6, 2, 142, 102, p.tone, 0.11 * amount);
+    g.popClip(p.c);
+  }
+  g.rect(p.c, 4.5, 3.5, p.w - 9, p.h - 9, radius, 1, p.ink, 0.155 * amount);
+}
+
+fn click(p: u.Ui, key: string, left: f32, top: f32, w: f32, h: f32): void {
+  let mode = b.get("barTap");
+  if (b.flag("barZones")) { mode = b.get(key); }
+  if (mode == 0) { b.hit(p.id, left, top, w, h, "panel", 0); }
+  else { b.hit(p.id, left, top, w, h, "barPress", mode); }
+}
+
+fn cover(p: u.Ui, x: f32, y: f32, size: f32, r: f32): void {
+  u.art(p, x, y, size, r, 0);
+  if (b.flag("coverOpensPlayer")) { b.hit(p.id, x, y, size, size, "openPlayer", 0); }
+  else { click(p, "barTapArt", x, y, size, size); }
+}
+
+fn progress(p: u.Ui, x: f32, y: f32, w: f32, alpha: f32, enabled: boolean): void {
+  const ratio = u.percent();
+  let over = false;
+  if (enabled && u.supports(8) && b.get("duration") > 0) {
+    over = u.hit(p, "seek", 0, x, y - 6, w, 12);
+  }
+  let line: f32 = 2;
+  if (over || b.flag("seekPreview")) { line = 3.4; }
+  g.rect(p.c, x, y - line / 2, w, line, 2, 0, p.ink, 0.16 * alpha);
+  if (ratio > 0) { g.rect(p.c, x, y - line / 2, w * ratio, line, 2, 0, p.accent, alpha); }
+  if (over || b.flag("seekPreview")) { g.oval(p.c, x + w * ratio, y, 4, 4, 0, p.ink, alpha); }
+}
+
+fn captions(p: u.Ui, x: f32, y: f32, w: f32, lines: f32, lower: boolean): void {
+  click(p, "barTapText", x, y - 13, w, 26 + 18 * lines);
+  if (b.flag("notice")) {
+    u.moving(p, b.str("notice"), x, y - 12, w, 24, 13, 0, p.accent, 1);
+    return;
+  }
+  const timed = b.flag("taskLyrics") && b.str("line").length > 0;
+  let size = 13.5 + lines * 2;
+  if (lower) { size = 14.5; }
+  const lyricSize = u.min(17.5, size * (b.get("fontScale") as f32) / 100);
+  let style: u32 = 1;
+  if (b.flag("barItalic") && timed) { style = 33; }
+  const useLyric = timed && (lower || lines < 0.45);
+  if (useLyric) { lyric.current(p, x, y - 12, w, 24, lyricSize, style); }
+  else { u.media(p, u.title(), x, y - 12, w, 24, size, 1, p.ink, 1); }
+  if (lines <= 0.02) { return; }
+  let subtitle = u.artist();
+  if (timed && !useLyric) { subtitle = b.str("line"); }
+  if (lower && timed) {
+    subtitle = lyric.secondary(0, false);
+    if (b.get("barSecond") == 1) { subtitle = b.text("line", 1); }
+    if (subtitle.length == 0 || b.get("barSecond") == 2) { subtitle = u.title(); }
+  }
+  u.moving(p, subtitle, x, y + 9, w, 20, 12, 0, p.ink, 0.7 * lines);
+}
+
+fn playing(p: u.Ui, x: f32, y: f32, size: f32): void {
+  const available = u.supports(1);
+  let fill = p.ink;
+  let a: f32 = 0.26;
+  if (available) {
+    a = 1;
+    if (u.hit(p, "toggle", 0, x - size / 2, y - size / 2, size, size)) { fill = p.accent; }
+  }
+  g.oval(p.c, x, y, size / 2, size / 2, 0, fill, a);
+  let dx: f32 = 1;
+  if (b.flag("playing")) { dx = 0; }
+  u.glyph(p, control.playIcon(), x + dx, y, size * 0.46, p.base, 1);
+}
+
+fn lowerBar(p: u.Ui): void {
+  const y = p.h / 2 - 1;
+  let start: f32 = 23;
+  if (b.flag("barCover")) {
+    cover(p, 12, y - 21, 42, 21);
+    start = 65;
+  }
+  let right = p.w - 21;
+  if (b.flag("barButtons") && b.flag("selected")) {
+    if (p.w >= 276) {
+      u.button(p, "prev", 0, icon.previous(), p.w - 93, y, 14, 26, false, u.supports(2));
+      playing(p, p.w - 59, y, 32);
+      u.button(p, "next", 0, icon.next(), p.w - 26, y, 14, 26, false, u.supports(4));
+      right = p.w - 112;
+    } else { playing(p, p.w - 34, y, 30); right = p.w - 58; }
+  }
+  if (right - start > 215 && b.flag("capturing") && b.flag("barSpectrum")) {
+    click(p, "barTapBands", right - 48, y - 17, 41, 34);
+    u.spectrum(p, right - 46, y, 36, 23, 9, 0.94);
+    right = right - 56;
+  }
+  if (b.flag("twoLines")) { captions(p, start, y - 10, right - start, 1, true); }
+  else { captions(p, start, y, right - start, 0, true); }
+  if (b.flag("showProgress") && b.get("duration") > 0) {
+    progress(p, start, p.h - 9, p.w - 31 - start, 0.83, b.flag("tapProgress"));
+  }
+}
+
+fn island(p: u.Ui, t: f32): void {
+  const d = 28 + 15 * t;
+  const left = 11 + 11 * t;
+  const y = 23 + 15 * t;
+  let start = 21 + t * 4;
+  if (b.flag("barCover")) {
+    cover(p, left, y - d / 2, d, 8 + 3 * t);
+    start = left + d + 10 + 3 * t;
+  }
+  let last = p.w - 21;
+  if (b.flag("capturing") && b.flag("barSpectrum")) {
+    const width = 24 + 12 * t;
+    last = last - width;
+    click(p, "barTapBands", last - 3, y - 15, width + 8, 30);
+    u.spectrum(p, last, y, width, 18 + 9 * t, 6, 0.97);
+    last = last - 10;
+  } else {
+    u.button(p, "toggle", 0, control.playIcon(), p.w - 28, y, 14, 24, true, u.supports(1));
+    last = p.w - 49;
+  }
+  if (p.w > 318 && t > 0.65 && b.flag("barHeart")) {
+    control.heart(p, last - 15, y);
+    last = last - 39;
+  }
+  captions(p, start, y - 10 * t, last - start, timing.smooth(t), false);
+  if (t < 0.52) { return; }
+  const bottom = p.h - 30;
+  const middle = p.w / 2;
+  const alpha = timing.smooth((t - 0.52) / 0.48);
+  const yLine = bottom - 31;
+  if (yLine > y + 23 && b.flag("showProgress")) { progress(p, 25, yLine, p.w - 50, alpha, true); }
+  if (t > 0.75 && b.flag("selected")) {
+    u.label(p, b.str("elapsed"), 24, bottom - 12, 66, 24, 12, 4, p.ink, 0.73 * alpha);
+    u.label(p, b.str("total"), p.w - 90, bottom - 12, 66, 24, 12, 20, p.ink, 0.73 * alpha);
+    u.button(p, "prev", 0, icon.previous(), middle - 53, bottom, 17, 31, false, u.supports(2));
+    playing(p, middle, bottom, 34);
+    u.button(p, "next", 0, icon.next(), middle + 53, bottom, 17, 31, false, u.supports(4));
+  } else if (t > 0.78) { u.chip(p, "settings", 1, "连接播放器", middle - 60, bottom - 15, 120, 30, true); }
+}
+
+export fn draw(p: u.Ui): void {
+  if (b.flag("floatAway")) {
+    g.rect(p.c, 4, 3, p.w - 8, p.h - 8, 24, 0, p.base, 0.04);
+    return;
+  }
+  const top = b.get("mode") == 1;
+  const t = b.real("island", 0);
+  let radius: f32 = 29;
+  if (top) { radius = 20 + 10 * t; }
+  surface(p, radius, (b.get("floatOpacity") as f32) / 100);
+  click(p, "barTapGap", 4, 3, p.w - 8, p.h - 8);
+  if (b.flag("volumeShown") && b.get("volume") >= 0) {
+    const y = p.h / 2;
+    u.glyph(p, control.speakerIcon(), 28, y, 16, p.ink, 1);
+    const w = p.w - 118;
+    g.rect(p.c, 49, y - 2, w, 4, 2, 0, p.ink, 0.16);
+    g.rect(p.c, 49, y - 2, w * (b.get("volume") as f32) / 100, 4, 2, 0, p.accent, 1);
+    u.label(p, b.str("volume"), p.w - 66, y - 15, 48, 30, 13, 21, p.ink, 1);
+    return;
+  }
+  if (top) { island(p, t); }
+  else { lowerBar(p); }
+}

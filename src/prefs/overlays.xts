@@ -1,0 +1,201 @@
+import * as g from "xframe/graphics";
+import * as u from "../ui";
+import * as b from "../host";
+import * as s from "./parts";
+
+// A miniature monitor keeps the position choices readable without opening
+// extra windows. Live geometry changes are reflected in the selected tile.
+fn tile(p: u.Ui, id: i32, title: string): void {
+  const active = b.get("mode") == id;
+  const x = 232 + (id as f32) * 116;
+  const over = u.hit(p, "mode", id, x, 124, 106, 101);
+  let color = p.ink;
+  let fill: f32 = 0.035;
+  if (over) { fill = 0.08; }
+  if (active) { color = p.accent; fill = 0.12; }
+  g.rect(p.c, x, 124, 106, 101, 13, 0, color, fill);
+  if (active) { g.rect(p.c, x + 0.5, 124.5, 105, 100, 13, 1, color, 0.42); }
+  g.rect(p.c, x + 10, 138, 86, 50, 6, 0, p.base, 0.78);
+  g.rect(p.c, x + 10, 138, 86, 50, 6, 1, color, 0.2);
+  g.rect(p.c, x + 13, 180, 80, 5, 2, 0, p.ink, 0.1);
+  for (let i: i32 = 0; i < 5; i++) {
+    g.rect(p.c, x + 42 + (i as f32) * 5, 181, 3, 3, 1, 0, color, 0.43);
+  }
+  let w: f32 = 23;
+  let h: f32 = 5;
+  let left = x + 14;
+  let top: f32 = 180;
+  if (id == 1) {
+    top = 139.5 + (b.get("islandTop") as f32) * 0.04;
+    w = 21;
+    if (b.flag("islandAlways")) { w = 34; h = 11; }
+    left = x + (106 - w) / 2;
+  }
+  if (id == 2) {
+    h = 6; w = 28; left = x + 39;
+    top = u.min(173, 185 - (b.get("lowerDistance") as f32) * 0.50);
+  }
+  if (id == 3) { left = x + 56; top = 150; h = 6; w = 31; }
+  if (id == 4) { left = x + 80; top = 155; h = 11; w = 11; }
+  g.rect(p.c, left, top, w, h, h / 2, 0, p.accent, 0.98);
+  g.oval(p.c, left + h / 2, top + h / 2, h / 4, h / 4, 0, p.base, 0.7);
+  u.label(p, title, x, 192, 106, 27, 13, 9, color, 0.98);
+}
+
+fn mode(p: u.Ui): void {
+  tile(p, 0, "任务栏");
+  tile(p, 1, "灵动岛");
+  tile(p, 2, "下方居中");
+  tile(p, 3, "自由悬浮");
+  tile(p, 4, "悬浮球");
+  const id = b.get("mode");
+  if (id == 0) {
+    s.header(p, "任务栏胶囊", 264);
+    s.detail(p, "跟随任务栏，自动避开图标。选择其他模式后可同时保留任务栏胶囊。", 297);
+    s.label(p, "停靠位置", 350);
+    s.choices(p, "position", 350, "自动避让", "靠左", "靠右", "自由摆放");
+    s.label(p, "显示器", 403);
+    u.chip(p, "monitor", 0, b.text("screen", b.get("monitor")), 509, 387, 293, 32, false);
+    s.pair(p, "bar", "显示任务栏胶囊", "hideIdle", "没有歌曲时隐藏", 455);
+    s.rule(p, 492);
+    u.chip(p, "page", 0, "调整外观、组件与交互", 232, 519, 235, 36, true);
+    u.chip(p, "checkCover", 0, "检查遮挡", 500, 519, 121, 36, false);
+    u.chip(p, "resetPosition", 0, "恢复窗口位置", 635, 519, 167, 36, false);
+    return;
+  }
+  if (id == 1) {
+    s.label(p, "距工作区顶部", 257);
+    s.slider(p, 16, "islandTop", 257, 0, 160, "distance");
+    s.label(p, "收起时的宽度", 298);
+    s.slider(p, 17, "islandWidth", 298, 164, 340, "pixels");
+    s.pair(p, "islandOnSong", "切歌时展开", "islandAlways", "始终展开", 339);
+  }
+  if (id == 2) {
+    s.label(p, "中心距屏幕底部", 257);
+    s.slider(p, 14, "lowerDistance", 257, 6, 40, "percent");
+    s.label(p, "胶囊宽度", 298);
+    s.slider(p, 15, "lowerWidth", 298, 208, 760, "pixels");
+    s.detail(p, "始终水平居中。调大底部距离可上移胶囊，靠近任务栏时自动留出空间。", 339);
+  }
+  if (id == 3) {
+    s.label(p, "胶囊宽度", 257);
+    s.slider(p, 9, "floatWidth", 257, 128, 820, "pixels");
+    s.detail(p, "沿用任务栏的组件顺序和外观。按住文字或空白处拖到喜欢的位置。", 296);
+    u.chip(p, "restoreFloat", 0, "回到屏幕顶部", 232, 319, 160, 32, false);
+    u.chip(p, "page", 0, "调整胶囊外观", 402, 319, 160, 32, false);
+  }
+  if (id == 4) {
+    s.label(p, "悬浮球直径", 257);
+    s.slider(p, 18, "orbSize", 257, 44, 126, "pixels");
+    s.toggleAt(p, "orbRing", "显示进度环", 232, 299, 260);
+    u.chip(p, "orbEdge", 0, "停靠左侧", 560, 283, 116, 32, false);
+    u.chip(p, "orbEdge", 1, "停靠右侧", 686, 283, 116, 32, false);
+    s.detail(p, "可拖动到任意位置。单击打开面板，中键播放或暂停。", 339);
+  }
+  s.rule(p, 368);
+  s.label(p, "悬浮显示器", 397);
+  u.chip(p, "floatScreen", 0, b.text("screen", b.get("floatScreen")), 509, 381, 293, 32, false);
+  s.label(p, "背景不透明度", 440);
+  s.slider(p, 10, "floatOpacity", 440, 15, 100, "percent");
+  s.pair(p, "floatTop", "始终置顶", "floatHideBar", "隐藏任务栏副本", 482);
+  s.pair(p, "floatLock", "锁定位置", "floatAvoid", "鼠标靠近时避让", 524);
+  if (b.flag("floatAvoid")) {
+    s.detail(p, "此时鼠标会穿过悬浮胶囊。可在托盘菜单恢复操作。", 569);
+    u.chip(p, "restoreInput", 0, "恢复操作", 680, 553, 122, 32, true);
+  } else if (id == 1) { s.detail(p, "指针移入时展开，离开时收起。拖动可切换为自由悬浮。", 569); }
+  else { s.detail(p, "滚轮调音量，按住 Shift 滚动切歌。右键可快速切换模式。", 569); }
+}
+
+fn hints(p: u.Ui): void {
+  s.header(p, "悬停预览", 142);
+  s.pair(p, "peekBar", "悬停胶囊时预览", "peekTray", "悬停托盘图标时预览", 185);
+  s.label(p, "预览延迟", 230);
+  s.slider(p, 11, "peekDelay", 230, 150, 1200, "milliseconds");
+  s.detail(p, "灵动岛本身会展开。提示卡片不会挡住点击。", 266);
+  s.rule(p, 295);
+  s.header(p, "切歌提示", 325);
+  s.toggle(p, "changeCard", "切歌时短暂显示歌曲卡片", 367);
+  s.label(p, "停留时间", 410);
+  s.slider(p, 12, "changeSeconds", 410, 2, 12, "seconds");
+  s.toggle(p, "changeNear", "跟随胶囊位置", 450);
+  if (b.flag("changeNear")) {
+    s.detail(p, "提示显示在胶囊旁边。同时显示两枚时优先跟随悬浮胶囊。", 501);
+  } else {
+    s.label(p, "显示位置", 489);
+    s.choices(p, "changeCorner", 489, "左上", "右上", "左下", "右下");
+    s.label(p, "显示器", 530);
+    u.chip(p, "changeScreen", 0, b.text("screen", b.get("changeScreen")), 509, 514, 293, 32, false);
+  }
+  u.label(p, "全屏时暂停提示。与系统切歌通知只能开启一种。", 232, 565, 400, 28, 12, 0, p.dim, 1);
+  u.chip(p, "noticeTest", 0, "预览提示", 662, 562, 140, 34, true);
+}
+
+fn card(p: u.Ui): void {
+  s.pair(p, "card", "显示桌面卡片", "compact", "紧凑布局", 149);
+  s.pair(p, "pin", "始终置顶", "cardArt", "显示封面", 195);
+  s.pair(p, "cardLock", "锁定位置", "cardPass", "鼠标穿透", 241);
+  s.label(p, "卡片大小", 286);
+  s.slider(p, 2, "cardSize", 286, 70, 165, "percent");
+  s.label(p, "停靠位置", 331);
+  s.choices(p, "cardCorner", 331, "左上", "右上", "左下", "右下");
+  s.toggle(p, "cardAuto", "主屏全屏时，在副屏临时显示卡片", 375);
+  s.rule(p, 403);
+  s.header(p, "单独设置卡片材质", 436);
+  s.toggleAt(p, "cardDarkText", "深色文字", 597, 436, 205);
+  const selected = b.get("cardMaterial");
+  u.chip(p, "cardMaterial", 0, "跟随面板", 232, 467, 92, 33, selected == 0);
+  u.chip(p, "cardMaterial", 1, "原色光场", 333, 467, 92, 33, selected == 1);
+  u.chip(p, "cardMaterial", 2, "水纹", 434, 467, 85, 33, selected == 2);
+  u.chip(p, "cardMaterial", 3, "极光", 528, 467, 85, 33, selected == 3);
+  u.chip(p, "cardMaterial", 4, "纯色", 622, 467, 85, 33, selected == 4);
+  u.chip(p, "cardMaterial", 5, "透明", 716, 467, 86, 33, selected == 5);
+  u.label(p, "鼠标穿透时可从托盘或此处恢复。", 232, 538, 350, 28, 12, 0, p.dim, 1);
+  u.chip(p, "restoreInput", 0, "恢复操作", 662, 535, 140, 34, false);
+}
+
+fn panel(p: u.Ui): void {
+  s.header(p, "从胶囊展开的播放面板", 144);
+  s.pair(p, "panelCompact", "紧凑布局", "panelLock", "固定面板", 192);
+  s.pair(p, "panelArt", "显示封面", "panelLyrics", "显示歌词区域", 241);
+  s.label(p, "面板大小", 291);
+  s.slider(p, 13, "panelSize", 291, 65, 160, "percent");
+  s.label(p, "面板材质", 341);
+  s.choices(p, "material", 341, "原色光场", "水纹", "极光", "");
+  s.detail(p, "固定后可拖动面板，移开鼠标也不会收起。重新打开时跟随胶囊。", 382);
+  s.rule(p, 410);
+  s.header(p, "面板与桌面卡片共用", 445);
+  s.pair(p, "discCover", "唱片形封面", "drum", "圆柱歌词", 491);
+  s.pair(p, "spin", "旋转封面", "motion", "动态效果", 540);
+  s.detail(p, "旋转效果需要同时开启唱片形封面和动态效果。", 577);
+}
+
+fn deck(p: u.Ui): void {
+  s.header(p, "独立唱机卡片", 144);
+  s.pair(p, "deck", "显示黑胶唱机", "deckTop", "始终置顶", 189);
+  s.label(p, "材质", 237);
+  s.choices(p, "deckMaterial", 237, "封面取色", "石墨", "胡桃木", "暮色");
+  s.label(p, "唱机大小", 285);
+  s.slider(p, 19, "deckSize", 285, 65, 170, "percent");
+  s.label(p, "显示器", 332);
+  u.chip(p, "deckScreen", 0, b.text("screen", b.get("deckScreen")), 509, 316, 293, 32, false);
+  s.pair(p, "deckLyrics", "显示当前歌词", "spin", "旋转封面与唱片", 380);
+  s.pair(p, "deckLock", "锁定位置", "deckPass", "鼠标穿透", 427);
+  s.rule(p, 460);
+  s.detail(p, "单击唱片播放或暂停。唱臂随进度向内移动，暂停时归位。", 493);
+  s.detail(p, "拖动空白处调整位置，滚轮调音量。唱机和桌面卡片可同时显示。", 525);
+  u.chip(p, "restoreInput", 0, "恢复鼠标操作", 232, 549, 161, 35, false);
+}
+
+export fn draw(p: u.Ui): void {
+  const tab = b.get("subPage");
+  u.chip(p, "subPage", 0, "胶囊模式", 232, 76, 106, 32, tab == 0);
+  u.chip(p, "subPage", 1, "提示卡片", 348, 76, 106, 32, tab == 1);
+  u.chip(p, "subPage", 2, "桌面卡片", 464, 76, 106, 32, tab == 2);
+  u.chip(p, "subPage", 3, "展开面板", 580, 76, 106, 32, tab == 3);
+  u.chip(p, "subPage", 4, "黑胶唱机", 696, 76, 106, 32, tab == 4);
+  if (tab == 1) { hints(p); }
+  else if (tab == 2) { card(p); }
+  else if (tab == 3) { panel(p); }
+  else if (tab == 4) { deck(p); }
+  else { mode(p); }
+}

@@ -1,0 +1,141 @@
+import { math } from "std";
+import * as g from "xframe/graphics";
+import * as f from "./field";
+import * as u from "../ui";
+import * as b from "../host";
+
+export fn title(effect: i32): string {
+  if (effect == 1) { return "咖啡暖雾"; }
+  if (effect == 2) { return "流星"; }
+  if (effect == 3) { return "雨丝"; }
+  if (effect == 4) { return "落雪"; }
+  if (effect == 5) { return "花瓣"; }
+  if (effect == 6) { return "海浪"; }
+  if (effect == 7) { return "萤火"; }
+  return "心跳";
+}
+
+export fn example(effect: i32): string {
+  if (effect == 1) { return "咖啡、coffee、カフェ"; }
+  if (effect == 2) { return "星光、流星、stars"; }
+  if (effect == 3) { return "雨、rain、raindrops"; }
+  if (effect == 4) { return "雪、snow、snowfall"; }
+  if (effect == 5) { return "樱花、落花、petals"; }
+  if (effect == 6) { return "海浪、潮水、ocean"; }
+  if (effect == 7) { return "萤火、蛍、fireflies"; }
+  return "心跳、心动、heartbeat";
+}
+
+fn steam(s: f.Field, a: f32): void {
+  const gold = g.rgb(255, 179, 93);
+  const ivory = g.rgb(255, 221, 178);
+  f.glow(s, 0.12, 0.97, 0.65, 0.59, gold, 0.37 * a);
+  f.glow(s, 0.99, 0.05, 0.51, 0.48, gold, 0.24 * a);
+  for (let i: i32 = 0; i < 3; i++) {
+    const q = (i as f32) * 0.93;
+    for (let j: i32 = 0; j < 19; j++) {
+      const z = f.wrap((j as f32) / 19 + s.t * 0.155 + q);
+      const x = 0.097 + 0.058 * q + (0.008 + 0.033 * z) * math.sin(z * 9 + q * 3 - s.t * 1.6);
+      f.glow(s, x, 1.06 - z * 0.74, 0.012 + z * 0.057, 0.074, ivory, (1 - z) * 0.16 * a);
+    }
+  }
+}
+
+fn showers(s: f.Field, snow: boolean, a: f32): void {
+  const ice = g.rgb(215, 235, 255);
+  f.glow(s, 0.75, 0.03, 0.61, 0.53, g.rgb(105, 176, 255), 0.32 * a);
+  const n = f.count(s, 114);
+  for (let i: i32 = 0; i < n; i++) {
+    const z = f.seed(i + 24);
+    const x = f.seed(i + 56);
+    const y = f.seed(i + 31);
+    if (snow) {
+      const drop = f.wrap(y + s.t * (0.053 + z * 0.102));
+      const dx = x + math.sin(1.76 * s.t + y * 37.1) * z * 0.026;
+      f.disk(s, dx, drop, 0.0016 + 0.0031 * z, 0, ice, (0.22 + 0.58 * z) * a);
+      if (z > 0.84) { f.glow(s, dx, drop, 0.013, 0.019, ice, 0.3 * a); }
+    } else {
+      const drop = f.wrap(y + s.t * (0.59 + z * 0.48));
+      const dx = f.wrap(x - drop * 0.092);
+      f.beam(s, dx, drop, dx + 0.003 * z, drop - 0.018 - z * 0.019, 0.8 + z, ice, (0.18 + z * 0.28) * a);
+    }
+  }
+}
+
+fn petals(s: f.Field, a: f32): void {
+  const pink = g.rgb(255, 162, 197);
+  const pearl = g.rgb(255, 234, 218);
+  f.glow(s, 0.06, 0.15, 0.61, 0.63, pink, 0.28 * a);
+  const n = f.count(s, 38);
+  for (let i: i32 = 0; i < n; i++) {
+    const z = f.seed(i + 27);
+    const x = f.wrap(f.seed(i + 12) + s.t * 0.061 + math.cos(s.t * 1.6 + z * 46) * 0.032);
+    const y = f.wrap(f.seed(i + 35) + s.t * (0.068 + z * 0.115));
+    const r = 0.006 + z * z * 0.015;
+    const tilt = r * math.sin(s.t * 2 + z * 18);
+    const w = (0.12 + 0.88 * f.wave(s.t * 3 + z * 11)) * r;
+    f.ribbon(s, x - tilt, y - r, x + w, y - r * 0.49, x + tilt, y + r,
+        x - w * 0.83, y + r * 0.42, u.mix(pink, pearl, z), a * (0.46 + 0.35 * z));
+  }
+}
+
+fn lights(s: f.Field, meteor: boolean, a: f32): void {
+  if (meteor) {
+    const ice = g.rgb(186, 222, 255);
+    f.stars(s, 99, 0.86, ice, a);
+    for (let i: i32 = 0; i < 5; i++) {
+      const z = f.wrap(f.seed(i + 8) + s.t * 0.36);
+      const x = 1.07 - 1.06 * z + (f.seed(i + 93) - 0.5) * 0.74;
+      const y = z * 0.57 + f.seed(i + 24) * 0.32;
+      const strength = a * z * (1 - z) * 3.4;
+      f.glow(s, x, y, 0.015, 0.024, ice, strength);
+      for (let j: i32 = 0; j < 10; j++) {
+        const d = (j as f32) * 0.01;
+        f.beam(s, x + d, y - d * 0.538, x + d + 0.01, y - (d + 0.01) * 0.538,
+            1.6, ice, strength * (1 - 10 * d));
+      }
+    }
+    return;
+  }
+  const lime = g.rgb(192, 255, 124);
+  f.glow(s, 0.72, 0.97, 0.56, 0.43, lime, 0.19 * a);
+  const n = f.count(s, 51);
+  for (let i: i32 = 0; i < n; i++) {
+    const z = f.seed(i + 13);
+    const x = f.seed(i + 37) + math.sin(z * 11 + s.t * 1.42) * 0.035;
+    const y = 1 - 0.87 * f.wrap(f.seed(i) + s.t * (0.031 + z * 0.059));
+    const pulse = a * f.wave(s.t * 3.6 + z * 31);
+    f.glow(s, x, y, 0.021, 0.032, lime, 0.58 * pulse);
+    f.disk(s, x, y, 0.0028 + 0.0013 * z, 0, lime, pulse);
+  }
+}
+
+// The clock is elapsed lyric time, not wall time. A seek or pause changes
+// the accent in the same paint as the syllable it belongs to.
+export fn draw(s: f.Field, effect: i32, strength: f32): void {
+  if (effect < 1 || effect > 8 || strength <= 0) { return; }
+  const a = strength * (0.42 + 0.29 * (b.get("focusStrength") as f32));
+  if (effect == 1) { steam(s, a); }
+  else if (effect == 2 || effect == 7) { lights(s, effect == 2, a); }
+  else if (effect == 3 || effect == 4) { showers(s, effect == 4, a); }
+  else if (effect == 5) { petals(s, a); }
+  else if (effect == 6) {
+    const aqua = g.rgb(117, 232, 244);
+    f.glow(s, 0.25, 1, 0.82, 0.37, aqua, a * 0.4);
+    for (let i: i32 = 0; i < 6; i++) {
+      const z = (i as f32) / 6;
+      const y = 0.83 + z * 0.18;
+      const phase = z * 9 + s.t * (0.89 + z);
+      f.band(s, y, 0.042, phase, 6, -0.03, aqua, a * 0.11, 0);
+      f.band(s, y, 0.042, phase, 6, -0.03, aqua, a * 0.34, 1.7);
+    }
+  } else {
+    const rose = g.rgb(255, 105, 145);
+    const pulse = f.wrap(s.t * 1.14);
+    f.glow(s, 0.24, 0.44, 0.53, 0.72, rose, (1 - pulse) * 0.54 * a);
+    for (let i: i32 = 0; i < 3; i++) {
+      const z = f.wrap(pulse + (i as f32) / 3);
+      f.disk(s, 0.24, 0.44, 0.16 + z * 0.33, 1.4, rose, a * (1 - z) * 0.54);
+    }
+  }
+}

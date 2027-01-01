@@ -1,0 +1,80 @@
+import * as g from "xframe/graphics";
+import * as u from "../ui";
+import * as b from "../host";
+import * as icon from "../icons";
+import * as time from "../timing";
+
+export fn header(p: u.Ui, text: string, y: f32): void {
+  u.label(p, text, 232, y - 12, 575, 24, 13, 1, p.accent, 1);
+}
+export fn label(p: u.Ui, text: string, y: f32): void {
+  u.label(p, text, 232, y - 14, 232, 28, 14, 0, p.ink, 0.97);
+}
+export fn detail(p: u.Ui, text: string, y: f32): void {
+  u.label(p, text, 232, y - 12, 576, 24, 12, 0, p.ink, 0.63);
+}
+export fn lyricOrigin(p: u.Ui, y: f32): void {
+  let caption = "歌词来源";
+  if (b.get("lines") == 0) { caption = "匹配状态"; }
+  u.label(p, caption, 232, y - 11, 64, 22, 12, 0, p.ink, 0.65);
+  u.moving(p, b.str("lyricsSource"), 304, y - 11, 498, 22, 13, 0, p.ink, 0.91);
+}
+export fn rule(p: u.Ui, y: f32): void {
+  g.line(p.c, 232, y, 802, y, 1, p.ink, 0.079);
+}
+export fn tabs(p: u.Ui, first: string, second: string): void {
+  const active = b.get("subPage");
+  u.chip(p, "subPage", 0, first, 556, 76, 118, 32, active == 0);
+  u.chip(p, "subPage", 1, second, 684, 76, 118, 32, active == 1);
+}
+export fn toggleAt(p: u.Ui, key: string, text: string, x: f32, y: f32, w: f32): void {
+  const active = b.flag(key);
+  const over = u.hit(p, key, -10000, x, y - 17, w, 34);
+  let a: f32 = 0.19;
+  let track = p.ink;
+  let knob = p.ink;
+  let right = x + w - 28;
+  if (active) { a = 0.93; track = p.accent; knob = p.base; right = x + w - 10; }
+  if (over) { a = a + 0.07; }
+  u.label(p, text, x, y - 16, w - 48, 32, 14, 0, p.ink, 0.94);
+  g.rect(p.c, x + w - 38, y - 10, 38, 20, 10, 0, track, a);
+  g.oval(p.c, right, y, 6.7, 6.7, 0, knob, 1);
+}
+export fn toggle(p: u.Ui, key: string, text: string, y: f32): void {
+  toggleAt(p, key, text, 232, y, 570);
+}
+export fn pair(p: u.Ui, k1: string, t1: string, k2: string, t2: string, y: f32): void {
+  toggleAt(p, k1, t1, 232, y, 263);
+  toggleAt(p, k2, t2, 537, y, 265);
+}
+export fn choices(p: u.Ui, key: string, y: f32, a: string, other: string, c: string, d: string): void {
+  let count: f32 = 4;
+  if (d.length == 0) { count = 3; }
+  if (c.length == 0) { count = 2; }
+  const w = u.min(106, 388 / count);
+  const x = 810 - w * count;
+  const selected = b.get(key);
+  u.chip(p, key, 0, a, x, y - 16, w - 8, 32, selected == 0);
+  u.chip(p, key, 1, other, x + w, y - 16, w - 8, 32, selected == 1);
+  if (count > 2) { u.chip(p, key, 2, c, x + 2 * w, y - 16, w - 8, 32, selected == 2); }
+  if (count > 3) { u.chip(p, key, 3, d, x + 3 * w, y - 16, w - 8, 32, selected == 3); }
+}
+export fn slider(p: u.Ui, id: i32, key: string, y: f32, low: i32, high: i32, unit: string): void {
+  const value = b.get(key);
+  const ratio = time.ratio(value, low, high);
+  const over = u.hit(p, "range", id, 494, y - 15, 208, 30);
+  let knob: f32 = 6.8;
+  if (over) { knob = 8.3; }
+  g.rect(p.c, 494, y - 2, 208, 4, 2, 0, p.ink, 0.17);
+  if (ratio > 0) { g.rect(p.c, 494, y - 2, 208 * ratio, 4, 2, 0, p.accent, 1); }
+  g.oval(p.c, 494 + 208 * ratio, y, knob, knob, 0, p.accent, 1);
+  u.label(p, b.text(unit, value), 715, y - 14, 87, 28, 14, 16, p.ink, 0.88);
+}
+
+export fn pages(p: u.Ui, key: string, y: f32, total: i32, size: i32): void {
+  if (total <= size) { return; }
+  const page = b.get(key);
+  u.button(p, key, -1, icon.left(), 711, y, 13, 29, false, page > 0);
+  u.label(p, b.text("number", page + 1), 730, y - 13, 36, 26, 13, 13, p.ink, 0.85);
+  u.button(p, key, 1, icon.right(), 786, y, 13, 29, false, total > (page + 1) * size);
+}

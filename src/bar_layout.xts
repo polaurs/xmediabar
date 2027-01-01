@@ -1,0 +1,55 @@
+// XTS owns the width budget and the order of the visible elements. Each
+// extent includes its trailing gap, so a reordered element keeps its size.
+export type Layout = {
+  inset: f32;
+  art: f32;
+  text: f32;
+  spectrum: f32;
+  buttons: f32;
+  heart: f32;
+  volume: f32;
+  devices: f32;
+};
+
+export fn extent(l: Layout, component: i32): f32 {
+  if (component == 0) { return l.art; }
+  if (component == 1) { return l.text; }
+  if (component == 2) { return l.spectrum; }
+  if (component == 3) { return l.buttons; }
+  if (component == 4) { return l.heart; }
+  if (component == 5) { return l.volume; }
+  if (component == 6) { return l.devices; }
+  return 0;
+}
+
+export fn arrange(w: f32, h: f32, scale: i32, flags: i32): Layout {
+  let inset: f32 = 6;
+  let art: f32 = 0;
+  let text: f32 = 0;
+  let spectrum: f32 = 0;
+  let buttons: f32 = 0;
+  let heart: f32 = 0;
+  let volume: f32 = 0;
+  let devices: f32 = 0;
+  let room: f32 = w - 6;
+  if ((flags & 1) != 0) {
+    art = (h - 8) * (scale as f32) / 100 + 6;
+    if (art > h + 2) { art = h + 2; }
+    if (art > room) { art = 0; }
+    room = room - art;
+  }
+  let reserve: f32 = 0;
+  if ((flags & 2) != 0) { reserve = 68; }
+  if ((flags & 8) != 0 && room >= reserve + 78) {
+    buttons = 78;
+    if (room >= reserve + 93 && w >= 262) { buttons = 93; }
+    room = room - buttons;
+  }
+  if ((flags & 16) != 0 && room >= reserve + 31) { heart = 31; room = room - 31; }
+  if ((flags & 32) != 0 && room >= reserve + 31) { volume = 31; room = room - 31; }
+  if ((flags & 64) != 0 && room >= reserve + 31) { devices = 31; room = room - 31; }
+  if ((flags & 4) != 0 && room >= reserve * 1.65 + 43) { spectrum = 43; room = room - 43; }
+  if (reserve > 0 || (flags & 127) == 0 || room == w - 6) { text = room; }
+  else { inset = inset + room / 2; }
+  return { inset, art, text, spectrum, buttons, heart, volume, devices };
+}

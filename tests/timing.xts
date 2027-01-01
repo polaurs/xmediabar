@@ -1,0 +1,32 @@
+import * as t from "../src/timing";
+import * as bar from "../src/bar_layout";
+import { math } from "std";
+
+fn main(): i32 {
+  if (t.cursor(980, 1000, 1500, 3, 2) != 3 || t.cursor(1125, 1000, 1500, 3, 2) != 3.5) { return 1; }
+  if (t.cursor(2000, 1000, 1500, 3, 2) != 5 || t.cursor(1000, 1000, 1000, 4, 2) != 6) { return 2; }
+  if (t.shift(1000, 1000, 2000) != 1 || t.shift(1340, 1000, 2000) != 0) { return 3; }
+  if (t.shift(1050, 1000, 1200) != 0.5) { return 4; }
+  if (t.seek(30, 10, 40) != 5000 || t.seek(0, 10, 40) != 0 || t.seek(80, 10, 40) != 10000) { return 5; }
+  const a = t.drum(1, 56);
+  const b = t.drum(-1, 56);
+  if (math.abs(a.y - 56) > 0.001 || math.abs(b.y + a.y) > 0.001) { return 6; }
+  if (t.drum(0, 56).zoom < 0.99 || a.zoom >= 1 || b.opacity >= 1) { return 7; }
+  if (t.marquee(750, 300, 200) != 0 || t.marquee(2500, 300, 200) != 34) { return 8; }
+  for (let mask: i32 = 0; mask < 128; mask++) {
+    for (let w: i32 = 86; w < 768; w = w + 5) {
+      for (let h: i32 = 26; h <= 62; h = h + 6) {
+        const layout = bar.arrange(w as f32, h as f32, 120, mask);
+        let right = layout.inset;
+        for (let i: i32 = 0; i < 7; i++) {
+          const step = bar.extent(layout, i);
+          if (step < 0) { return 9; }
+          right = right + step;
+        }
+        if (right < layout.inset + 6 || right > (w as f32) + 0.01) { return 10; }
+      }
+    }
+  }
+  std.println("XTS timing, seek, drum, marquee and 122752 bar layouts ok");
+  return 0;
+}

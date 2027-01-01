@@ -1,0 +1,321 @@
+// Linked exclusively into build/session-ui/xmbhost.dll. The published application
+// has no publisher, test receiver, command-line target override or IPC endpoint.
+#include "app.hpp"
+#include "http.hpp"
+#include <shobjidl.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Media.h>
+#include <SystemMediaTransportControlsInterop.h>
+#include <cstdio>
+namespace mb {
+namespace {
+namespace wm=winrt::Windows::Media;
+using Session=wm::SystemMediaTransportControls;
+using Status=wm::MediaPlaybackStatus;
+using Button=wm::SystemMediaTransportControlsButton;
+struct Fixture {
+    Session session{nullptr};
+    Session::ButtonPressed_revoker press;
+    Session::PlaybackPositionChangeRequested_revoker seek;
+    wstring id, title, key;
+    bool cloud=false;
+    shared_ptr<std::atomic<int>> button=make_shared<std::atomic<int>>(-1);
+    shared_ptr<std::atomic<int>> position=make_shared<std::atomic<int>>(-1);
+    int stage=0;
+    Tick last=0, nextPulse=0;
+    int before=0;
+    void stamp(int ms, int length=90000) {
+        wm::SystemMediaTransportControlsTimelineProperties timeline;
+        timeline.StartTime(0s);timeline.MinSeekTime(0s);
+        timeline.EndTime(std::chrono::milliseconds(length));timeline.MaxSeekTime(std::chrono::milliseconds(length));
+        timeline.Position(std::chrono::milliseconds(ms));
+        session.UpdateTimelineProperties(timeline);
+    }
+    void publish(wstring name) {
+        auto update=session.DisplayUpdater();
+        update.Type(wm::MediaPlaybackType::Music);
+        update.MusicProperties().Title(name);
+        update.MusicProperties().Artist(L"XMediaBar integration");
+        update.MusicProperties().AlbumTitle(L"Silent test");
+        update.Update();
+    }
+    bool click(App& app, PCWSTR keyName, int value=0,int view=Panel) {
+        auto const& v=app.views[view];
+        for(auto const& h:v.hits)if(h.action==keyName && h.value==value) {
+            int cx=(h.rect.left+h.rect.right)/2,cy=(h.rect.top+h.rect.bottom)/2;
+            auto hit=v.hit(cx,cy);
+            if(hit.action!=keyName || hit.value!=value)return false;
+            SendMessageW(v.window,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(cx,cy));
+            SendMessageW(v.window,WM_LBUTTONUP,0,MAKELPARAM(cx,cy));
+            return true;
+        }
+        return false;
+    }
+    bool tag(App& app,UINT msg,int slot){
+        auto const& v=app.views[Settings];
+        for(auto const& h:v.hits)if(h.action==L"sourceTag" && h.value==slot){
+            auto p=MAKELPARAM((h.rect.left+h.rect.right)/2,(h.rect.top+h.rect.bottom)/2);
+            SendMessageW(v.window,msg,msg==WM_LBUTTONUP?0:MK_LBUTTON,p);return true;
+        }
+        return false;
+    }
+};
+std::unique_ptr<Fixture> test;
+std::atomic<int> mockRequests=0;
+std::atomic<int> slow=0,suggestions=0,detail=0,texts=0;
+std::atomic<bool> staleStarted=false,staleCancelled=false;
+}
+// Replaces the complete outbound request function in this DLL. The real
+// player, its credentials, and all public lyric services are out of scope.
+Response request(Endpoint endpoint,wstring const& path,std::optional<string> body,size_t,std::atomic<bool> const* cancel){
+    if(!cancel || *cancel)return {};
+    ++mockRequests;
+    auto ok=[](string s)->Response{return {200,{s.begin(),s.end()}};};
+    if(endpoint==Endpoint::Netease && path.starts_with(L"/api/search/get?") && path.find(L"XMB%20Panel")!=path.npos)
+        return ok(R"({"result":{"songs":[{"id":401,"name":"XMB Panel","duration":90000,"artists":[{"name":"XMediaBar integration"}]}]}})");
+    if(endpoint==Endpoint::Netease && path.starts_with(L"/api/song/lyric?") && path.ends_with(L"&id=401"))
+        return ok(R"({"lrc":{"lyric":"[00:00.00]测试会话\n[00:10.00]同平台测试\n[00:13.00]重复上报\n[00:15.00]时间轴缺失\n[00:18.00]校准位置"}})");
+    if(endpoint==Endpoint::Lrclib && path.starts_with(L"/api/get-cached?track_name=XMB%20Panel&"))
+        return ok(R"({"trackName":"XMB Panel","artistName":"XMediaBar integration","duration":90,"syncedLyrics":"[00:00.00]模拟来源\n[00:10.00]标签排序"})");
+    if(endpoint==Endpoint::QQSuggestions){
+        ++suggestions;
+        if(path.find(L"XMB%20Stale")!=path.npos) {
+            ++slow;
+            staleStarted=true;
+            for(int n=0;n<150 && !*cancel;n++)Sleep(10);
+            staleCancelled=cancel->load();
+        }
+        return ok(R"({"code":0,"data":{"song":{"itemlist":[{"id":"201","name":"XMB Panel","singer":"XMediaBar integration"}]}}})");
+    }
+    if(endpoint!=Endpoint::QQCatalog || !body)return {};
+    if(body->find("get_song_detail_yqq")!=body->npos) {
+        ++detail;
+        return ok(R"({"code":0,"req_0":{"code":0,"data":{"track_info":{"id":201,"name":"XMB Panel","interval":90,"album":{"name":"Silent test"}}}}})");
+    }
+    if(body->find("GetPlayLyricInfo")!=body->npos && body->find("201")!=body->npos){
+        ++texts;
+        return ok(R"({"code":0,"req_0":{"code":0,"data":{"songID":201,"lyric":"[00:00.00]测试会话\n[00:10.00]测试面板","trans":"[00:10.00]Test panel"}}})");
+    }
+    return {};
+}
+void publish_test_start(App& app) {
+    if(!app.quiet || app.persist || app.demo || app.single || app.tray.hWnd ||
+       !app.prefs.root.empty() || !app.prefs.temporary)std::abort();
+    test=std::make_unique<Fixture>();
+    auto& t=*test;
+    auto id=std::to_wstring(GetCurrentProcessId());
+    t.cloud=lower(exe_path().filename().wstring())==L"xmbcloudmusicfixture.exe";
+    t.id=(t.cloud?L"XMediaBar.Test.CloudMusic.":L"XMediaBar.Test.UI.")+id;
+    t.title=L"XMB 界面测试 "+id;
+    winrt::check_hresult(SetCurrentProcessExplicitAppUserModelID(t.id.c_str()));
+    auto interop=winrt::get_activation_factory<Session,ISystemMediaTransportControlsInterop>();
+    winrt::check_hresult(interop->GetForWindow(app.views[Bar].window,winrt::guid_of<Session>(),winrt::put_abi(t.session)));
+    auto& s=t.session;
+    t.press=s.ButtonPressed(winrt::auto_revoke,[button=t.button](auto const&,auto const& args) {
+        button->store(int(args.Button()));
+    });
+    t.seek=s.PlaybackPositionChangeRequested(winrt::auto_revoke,[position=t.position](auto const&,auto const& args) {
+        position->store(int(args.RequestedPlaybackPosition().count()/10000));
+    });
+    s.IsEnabled(true);s.IsPlayEnabled(true);s.IsPauseEnabled(true);s.IsNextEnabled(true);
+    t.publish(t.title);t.stamp(12000);s.PlaybackStatus(Status::Paused);
+    app.prefs.set(L"panelLock",1);app.prefs.set(L"desktop",0);app.prefs.set(L"other",1);
+    app.prefs.set(L"spectrum",0);app.prefs.set(L"sourceOrder",0);app.prefs.set(L"autoHide",0);
+    if(!app.prefs.add_folder((exe_path().parent_path()/L"lyrics").wstring()))std::abort();
+    if(!write_atomic(fs::path(app.prefs.folders.at(0))/(t.title+L".lrc"),utf8(
+        L"[00:00.00]静音测试开始\n[00:10.00]<00:10.00>本地<00:14.00>字幕\n"
+        L"[00:10.00]Local text\n[00:20.00]点击跳转\n[00:40.00]切换曲目\n")))std::abort();
+    app.prefs.pinned=L"none";
+    app.views[Panel].visible=true;
+    app.media.start(app.prefs.options());t.last=ticks();
+}
+void publish_test_step(App& app) {
+    Sleep(12);
+    auto& t=*test;
+    auto& s=t.session;
+    auto snap=app.snapshot;
+    auto fail=[&](PCSTR why) {
+        std::fprintf(stderr,"Session UI stage %d failed (%s), hr=%08X\n",t.stage,why,snap?unsigned(snap->error):0u);
+        app.exitCode=90+t.stage;app.run=false;
+    };
+    if(ticks()-t.last>8000){fail("timeout");return;}
+    if(!snap || !snap->revision)return;
+    if(FAILED(snap->error)){fail("GSMTC");return;}
+    auto advance=[&]{t.stage++;t.last=ticks();};
+    if(t.stage==0) {
+        for(auto const& entry:snap->sources) {
+            auto id=lower(entry.app);
+            if(id!=lower(t.id) && id!=lower(exe_path().filename().wstring()) && id!=lower(exe_path().wstring()))continue;
+            if(!t.key.empty()){fail("ambiguous fixture");return;}
+            t.key=entry.key;
+        }
+        if(t.key.empty())return;
+        app.prefs.pinned=t.key;
+        app.media.configure(app.prefs.options());advance();return;
+    }
+    if(t.cloud){
+        // Own session only. Replace every HTTP request in this test DLL.
+        if(app.track.source!=t.key)return;
+        if(app.get(L"qqSelected") || app.text(L"player")!=L"网易云音乐"){
+            fail("wrong playback label in alternate session");return;
+        }
+        if(t.stage==1 && app.track.title==t.title && app.document() && app.document()->syllables){
+            app.set(L"page",2);app.set(L"subPage",1);app.activate(Settings,true);
+            app.set(L"sourceOrder",7);t.publish(L"XMB Panel");t.stamp(12000);advance();
+        }else if(t.stage==2 && app.track.title==L"XMB Panel" && app.lyrics && !app.document()){
+            if(mockRequests || app.text(L"matchedFile").find(L"当前只查本地")==wstring::npos){
+                fail("QQ-only scope on a different player");return;
+            }
+            if(t.click(app,L"sourceScope",2,Settings))advance();
+        }else if(t.stage==3 && app.document() && app.text(L"line")==L"测试面板"){
+            if(mockRequests!=3 || app.text(L"lyricsSource")!=L"QQ 音乐" ||
+               !app.text(L"matchedFile").ends_with(L"本地 → QQ 音乐")){
+                fail("player and lyric provider were not independent");return;
+            }
+            if(t.click(app,L"subPage",0,Settings))advance();
+        }else if(t.stage==4 && !app.subPage && app.views[Settings].painted){
+            if(app.text(L"lyricsSource")!=L"QQ 音乐" || app.text(L"player")!=L"网易云音乐"){
+                fail("lyrics settings labels changed after navigation");return;
+            }
+            if(t.click(app,L"subPage",1,Settings))advance();
+        }else if(t.stage==5 && app.subPage==1 && t.click(app,L"sourceScope",1,Settings)){
+            advance();
+        }else if(t.stage==6 && !app.document() && app.lyrics){
+            if(mockRequests!=3 || app.get(L"lines") || app.text(L"lyricsSource")==L"QQ 音乐"){
+                fail("provider remained after disabling the current player's lookup");return;
+            }
+            std::puts("Own SMTC + mock lyrics passed: CloudMusic player, QQ lyrics, scope changes, no stale label.");
+            if(t.click(app,L"preferPlayer",-10000,Settings))advance();
+        }else if(t.stage==7 && app.get(L"preferPlayer")){
+            if(mockRequests!=3 || app.preferred_source()!=-1){fail("inactive preference opt-in");return;}
+            if(t.click(app,L"sourceTag",1,Settings))advance();
+        }else if(t.stage==8 && app.prefs.priority.checked==3 && app.lyrics){
+            if(mockRequests!=3 || app.preferred_source()!=-1){fail("scoped preference");return;}
+            if(t.click(app,L"sourceScope",2,Settings))advance();
+        }else if(t.stage==9 && app.text(L"line")==L"同平台测试"){
+            if(mockRequests!=5 || app.preferred_source()!=1 || app.prefs.priority.tags!=L"QNL" ||
+               app.text(L"lyricsSource")!=L"网易云音乐" || !app.text(L"matchedFile").ends_with(L"本地 → 网易云音乐 → QQ 音乐")){
+                fail("prefer enabled provider only");return;
+            }
+            t.tag(app,WM_LBUTTONDOWN,1);t.tag(app,WM_MOUSEMOVE,0);t.tag(app,WM_LBUTTONUP,0);advance();
+        }else if(t.stage==10 && app.prefs.priority.tags==L"NQL"){
+            if(mockRequests!=5 || !app.document()){fail("same effective order caused a second lookup");return;}
+            t.tag(app,WM_LBUTTONDOWN,0);t.tag(app,WM_MOUSEMOVE,1);t.tag(app,WM_LBUTTONUP,1);advance();
+        }else if(t.stage==11 && app.prefs.priority.tags==L"QNL"){
+            if(mockRequests!=5 || app.text(L"line")!=L"同平台测试"){fail("priority undo changed active provider");return;}
+            if(t.click(app,L"preferPlayer",-10000,Settings))advance();
+        }else if(t.stage==12 && app.text(L"line")==L"测试面板"){
+            if(mockRequests!=8 || app.preferred_source()!=-1 || app.text(L"lyricsSource")!=L"QQ 音乐"){
+                fail("restore the tag order");return;
+            }
+            app.prefs.select_match(app.identity,L"Q201");app.reload_lyrics(false);advance();
+        }else if(t.stage==13 && app.document()){
+            if(mockRequests!=9 || !app.text(L"matchedFile").starts_with(L"指定歌词")){fail("manual selection");return;}
+            if(t.click(app,L"preferPlayer",-10000,Settings))advance();
+        }else if(t.stage==14 && app.get(L"preferPlayer")){
+            if(mockRequests!=9 || app.text(L"lyricsSource")!=L"QQ 音乐"){fail("manual selection changed");return;}
+            if(t.click(app,L"sourceTag",0,Settings))advance();
+        }else if(t.stage==15 && app.text(L"line")==L"同平台测试"){
+            if(mockRequests!=11 || app.text(L"lyricsSource")!=L"网易云音乐"){fail("disabled manual provider");return;}
+            std::puts("Same-player preference passed: scoped, automatic, unchanged drag, revert, manual choice, disabled source.");
+            s.PlaybackStatus(Status::Playing);t.stamp(12000);advance();
+        }else if(t.stage==16 && app.track.playing){
+            // Exercise real TimelinePropertiesChanged callbacks, including a
+            // new UTC stamp for the same raw position every 150 milliseconds.
+            if(ticks()>=t.nextPulse){t.stamp(12000);t.nextPulse=ticks()+150;}
+            if(app.position>=13400 && app.text(L"line")==L"重复上报"){
+                t.stamp(0,0);advance();
+            }
+        }else if(t.stage==17){
+            if(app.get(L"duration")!=90000 || app.text(L"total")!=L"1:30" || app.get(L"positionMs")<13000){
+                fail("empty timeline erased progress");return;
+            }
+            if(ticks()>=t.nextPulse){t.stamp(0,0);t.nextPulse=ticks()+150;}
+            if(app.position>=15200 && app.text(L"line")==L"时间轴缺失" && !(app.track.caps&Seek)){
+                s.PlaybackStatus(Status::Paused);advance();
+            }
+        }else if(t.stage==18 && !app.track.playing){
+            t.before=app.position;advance();
+        }else if(t.stage==19 && ticks()-t.last>1100){
+            if(app.position!=t.before || app.text(L"line")!=L"时间轴缺失"){fail("pause drift");return;}
+            t.stamp(19000,95000);advance();
+        }else if(t.stage==20 && app.position==19000 && app.text(L"total")==L"1:35" &&
+                 app.text(L"line")==L"校准位置" && (app.track.caps&Seek)){
+            t.stamp(11000,95000);advance();
+        }else if(t.stage==21 && app.position==11000 && app.text(L"line")==L"同平台测试"){
+            if(mockRequests!=11){fail("time recovery caused another lookup");return;}
+            std::puts("Own SMTC clock passed: repeated stamps, missing range, timed lines, pause, corrected duration and rewind.");
+            app.run=false;
+        }
+        return;
+    }
+    if(t.stage<=6 && (app.track.source!=t.key || app.track.title!=t.title ||
+       app.track.artist!=L"XMediaBar integration" || app.track.album!=L"Silent test"))return;
+    if(t.stage==1) {
+        if(!app.document() || !app.document()->syllables || app.text(L"line")!=L"本地字幕" ||
+           app.text(L"translation")!=L"Local text" || app.get(L"first")!=0 ||
+           app.track.duration!=90000 || app.position!=12000 || !app.views[Panel].painted)return;
+        if(t.click(app,L"toggle"))advance();
+    } else if(t.stage==2 && *t.button==int(Button::Play)) {
+        s.PlaybackStatus(Status::Playing);advance();
+    } else if(t.stage==3 && app.track.playing && t.click(app,L"toggle"))advance();
+    else if(t.stage==4 && *t.button==int(Button::Pause)) {
+        s.PlaybackStatus(Status::Paused);t.stamp(12000);advance();
+    } else if(t.stage==5 && !app.track.playing && t.click(app,L"jump",2))advance();
+    else if(t.stage==6 && *t.position==20000) {
+        t.stamp(20000);advance();
+    } else if(t.stage==7 && app.track.source==t.key && app.track.title==t.title && app.track.position==20000 &&
+              app.text(L"line")==L"点击跳转" && t.click(app,L"next"))advance();
+    else if(t.stage==8 && *t.button==int(Button::Next)) {
+        t.publish(t.title+L" B");t.stamp(0);advance();
+    } else if(t.stage==9 && app.track.title==t.title+L" B" && !app.document() && app.lyrics) {
+        if(!app.get(L"qqSelected") || mockRequests.load()){fail("QQ fixture identification or opt-in");return;}
+        t.publish(L"XMB Stale");advance();
+    } else if(t.stage==10 && app.track.title==L"XMB Stale"){
+        app.set(L"sourceOrder",7);advance();
+    } else if(t.stage==11 && staleStarted) {
+        t.publish(L"XMB Panel");t.stamp(12000);advance();
+    } else if(t.stage==12 && app.track.title==L"XMB Panel" && app.document() && app.text(L"line")==L"测试面板"){
+        std::printf("Mock requests=%d suggestions=%d slow=%d detail=%d text=%d staleCancelled=%d timed=%d translation=%d source=%d\n",
+            mockRequests.load(),suggestions.load(),slow.load(),detail.load(),texts.load(),int(staleCancelled.load()),app.lyricDuration,
+            int(app.text(L"translation")==L"Test panel"),int(app.text(L"lyricsSource")==L"QQ 音乐"));
+        if(app.text(L"translation")!=L"Test panel" || !staleCancelled || mockRequests!=4 ||
+           app.text(L"lyricsSource")!=L"QQ 音乐"){fail("QQ simulated provider or stale request");return;}
+        app.set(L"sourceOrder",0);advance();
+    } else if(t.stage==13 && !app.document() && app.lyrics) {
+        app.set(L"page",2);app.set(L"subPage",1);app.activate(Settings,true);advance();
+    } else if(t.stage==14 && t.tag(app,WM_LBUTTONDOWN,2)){
+        t.tag(app,WM_MOUSEMOVE,0);advance();
+    } else if(t.stage==15){
+        if(app.tagDrag.to!=0 || mockRequests!=4){fail("tag drag changed requests");return;}
+        t.tag(app,WM_LBUTTONUP,0);advance();
+    } else if(t.stage==16){
+        if(app.prefs.priority.tags!=L"LQN" || !t.click(app,L"sourceTag",0,Settings)){fail("offline reorder");return;}
+        advance();
+    } else if(t.stage==17){
+        if(mockRequests!=4 || !t.click(app,L"sourceScope",1,Settings)){fail("offline toggle");return;}
+        advance();
+    } else if(t.stage==18 && app.document() && app.text(L"line")==L"标签排序"){
+        if(mockRequests!=5 || app.text(L"lyricsSource")!=L"LRCLIB"){fail("initial tag priority");return;}
+        t.tag(app,WM_LBUTTONDOWN,1);t.tag(app,WM_MOUSEMOVE,0);advance();
+    } else if(t.stage==19){
+        if(mockRequests!=5 || app.text(L"line")!=L"标签排序"){fail("changed while dragging");return;}
+        t.tag(app,WM_LBUTTONUP,0);advance();
+    } else if(t.stage==20 && app.document() && app.text(L"line")==L"测试面板"){
+        if(app.prefs.priority.tags!=L"QLN" || app.prefs.priority.scope!=LyricPriority::QQOnly ||
+           mockRequests!=8 || texts!=2){fail("prefer QQ after drop");return;}
+        std::puts("Priority labels passed: offline move, toggle, scope, LRCLIB first, drag, QQ first, stop at first result.");
+        t.click(app,L"sourceScope",0,Settings);advance();
+    } else if(t.stage==21 && !app.document() && app.lyrics){
+        s.PlaybackStatus(Status::Closed);s.IsEnabled(false);advance();
+    } else if(t.stage==22 && app.track.source.empty()) {
+        std::puts("QQ simulation passed: per-session opt-in, stale lookup cancelled, bilingual mock, disable.");
+        std::puts("XTS UI + own Windows SMTC passed: app identity, bilingual file, word timing, play/pause, jump, next, lyrics invalidation, disconnect.");
+        app.run=false;
+    }
+}
+void publish_test_end() {
+    if(test && test->session){test->session.PlaybackStatus(Status::Closed);test->session.IsEnabled(false);}
+    test.reset();
+}
+} // namespace mb

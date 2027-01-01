@@ -1,0 +1,212 @@
+import { math } from "std";
+import * as g from "xframe/graphics";
+import * as f from "./field";
+import * as u from "../ui";
+import * as b from "../host";
+
+export fn bubbles(s: f.Field): void {
+  const aqua = g.rgb(112, 247, 212);
+  f.base(s, g.rgb(27, 118, 131), g.rgb(18, 33, 60));
+  f.glow(s, 0.27, 0.06, 0.56, 0.83, aqua, 0.63);
+  const count = f.count(s, 37);
+  for (let i: i32 = 0; i < count; i++) {
+    const k = f.seed(i);
+    const y = 1.18 - f.wrap(f.seed(i + 20) + s.t * (0.021 + k * 0.063)) * 1.37;
+    const x = f.seed(i + 33) + 0.042 * math.sin(3 + y * 7 + k * 5);
+    const r = 0.024 + 0.104 * k * k;
+    f.disk(s, x, y, r, u.max(0.5, s.d * 0.002), aqua, 0.24);
+    f.disk(s, x, y, r * 0.94, 0, aqua, 0.067);
+    f.disk(s, x - 0.41 * r * s.d / s.w, y - 0.53 * r * s.d / s.h, r * 0.12, 0, aqua, 0.42);
+  }
+}
+export fn sand(s: f.Field): void {
+  const gold = g.rgb(255, 181, 94);
+  const red = g.rgb(156, 57, 28);
+  f.base(s, g.rgb(65, 27, 23), g.rgb(27, 17, 27));
+  f.glow(s, 0.22, 0.58, 0.85, 0.82, red, 0.73);
+  const n = f.count(s, 51);
+  for (let i: i32 = 0; i < n; i++) {
+    const k = (i as f32) / (n as f32);
+    const a = 1.3 + 2.9 * k + s.t * 0.21;
+    const color = u.mix(gold, red, k);
+    f.band(s, 0.093 + k * 0.54, 0.118, a, 4.5 + k, 0.4, color, 0.073, 0);
+    f.band(s, 0.093 + k * 0.54, 0.118, a, 4.5 + k, 0.4, gold, 0.12 + 0.17 * f.wave(k * 23), 0.8);
+  }
+  f.stars(s, 72, 1, gold, 0.67);
+}
+
+fn loud(s: f.Field, index: i32): f32 {
+  if (!b.flag("capturing")) { return 0; }
+  if (!b.flag("demo")) { return b.real("band", index); }
+  return 0.76 * f.wave((index as f32) * 1.41 + s.t * 3);
+}
+export fn audioRing(s: f.Field): void {
+  const green = g.rgb(158, 248, 197);
+  const blue = g.rgb(61, 142, 253);
+  f.base(s, g.rgb(6, 22, 26), g.rgb(9, 39, 47));
+  f.glow(s, 0.54, 0.5, 0.61, 0.85, blue, 0.31);
+  const count = f.count(s, 188);
+  for (let n: i32 = 0; n < count; n++) {
+    const k = (n as f32) / (count as f32);
+    const a = k * math.pi() * 2 + 0.047 * s.t;
+    const dx = math.cos(a) * s.d / s.w;
+    const dy = math.sin(a) * s.d / s.h;
+    const start = 0.381 + 0.03 * math.sin(a * 5 + s.t * 0.6);
+    const end = start + 0.03 + 0.092 * f.wave(a * 11 - s.t * 0.79) + 0.16 * loud(s, n % 32);
+    const color = u.mix(blue, green, f.wave(a * 3));
+    f.beam(s, 0.51 + dx * start, 0.5 + dy * start, 0.51 + dx * end, 0.5 + dy * end, u.max(0.8, 0.005 * s.d), color, 0.76);
+    f.disk(s, 0.51 + dx * (end + 0.024), 0.5 + dy * (end + 0.024), 0.0025, 0, color, 0.9);
+  }
+}
+
+export fn fireflies(s: f.Field): void {
+  const lime = g.rgb(248, 235, 125);
+  const tree = g.rgb(5, 28, 32);
+  f.base(s, g.rgb(38, 84, 72), g.rgb(12, 29, 30));
+  f.glow(s, 0.37, 0.69, 0.62, 0.52, g.rgb(126, 188, 86), 0.61);
+  const trunks = f.count(s, 36);
+  for (let i: i32 = 0; i < trunks; i++) {
+    const x = f.seed(i);
+    const end = x + f.seed(i + 5) * 0.2 - 0.1;
+    const w = 0.01 + f.seed(i + 21) * 0.03;
+    f.ribbon(s, x, 0, x + w, 0, end + w * 1.5, 1, end, 1, tree, 0.32);
+    f.beam(s, 0.55 * x + 0.45 * end, 0.45, x + 0.19, 0, w * s.d / 3, tree, 0.26);
+  }
+  const stop = f.count(s, 72);
+  for (let n: i32 = 0; n < stop; n++) {
+    const k = f.seed(n);
+    const a = k * 39 + 0.57 * s.t;
+    const x = f.seed(n + 5) + 0.053 * math.sin(a);
+    const y = 0.21 + k * 0.77 + 0.062 * math.cos(a * 1.76);
+    const v = f.wave(a * 2.5);
+    f.glow(s, x, y, 0.02, 0.043, lime, v * 0.62);
+    f.disk(s, x, y, 0.002 + v * 0.0041, 0, lime, 0.18 + v * 0.82);
+  }
+}
+
+export fn galaxy(s: f.Field): void {
+  const blue = g.rgb(102, 143, 244);
+  const lilac = g.rgb(223, 147, 248);
+  f.base(s, g.rgb(8, 17, 37), g.rgb(36, 19, 60));
+  f.stars(s, 240, 1, g.rgb(230, 224, 250), 1);
+  const stop = f.count(s, 237);
+  for (let i: i32 = 0; i < stop; i++) {
+    const k = (i as f32) / (stop as f32);
+    const a = 9 * k + 0.093 * s.t + ((i % 2) as f32) * math.pi();
+    const x = 0.48 + math.cos(a) * k * 0.58;
+    const y = 0.49 + math.sin(a) * k * 0.32 - (x - 0.5) * 0.47;
+    const v = f.seed(i);
+    const color = u.mix(blue, lilac, v);
+    if (i % 4 == 1) { f.glow(s, x, y, 0.135, 0.18, color, 0.17); }
+    f.disk(s, x + (v - 0.5) * 0.07, y + (v - 0.5) * 0.09, 0.0017 + 0.002 * v, 0, color, 0.81);
+  }
+  f.glow(s, 0.48, 0.49, 0.16, 0.21, g.rgb(251, 219, 234), 0.66);
+}
+
+export fn fan(s: f.Field): void {
+  const cyan = g.rgb(63, 163, 221);
+  f.base(s, g.rgb(32, 65, 118), g.rgb(21, 16, 52));
+  const stop = f.count(s, 44);
+  for (let i: i32 = 0; i < stop; i++) {
+    const k = (i as f32) / (stop as f32);
+    const a = k * math.pi() * 2 + s.t * 0.062;
+    const delta = math.pi() * 2 / (stop as f32);
+    const x = 0.45 + 0.18 * math.cos(a);
+    const y = 0.55 + 0.21 * math.sin(a);
+    const u1 = 0.45 + 1.2 * math.cos(a + 0.34);
+    const v = 0.55 + 1.2 * math.sin(a + 0.34);
+    f.ribbon(s, x, y, u1, v, 0.45 + 1.2 * math.cos(a + 0.34 + delta), 0.55 + 1.2 * math.sin(a + 0.34 + delta), 0.45, 0.55, cyan, 0.15 + 0.29 * f.wave(a * 4));
+    f.beam(s, x, y, u1, v, 1.03, cyan, 0.5);
+  }
+  f.glow(s, 0.45, 0.55, 0.37, 0.39, g.rgb(35, 25, 103), 0.8);
+}
+
+export fn windowLight(s: f.Field): void {
+  const sunlight = g.rgb(255, 222, 155);
+  f.base(s, g.rgb(146, 95, 61), g.rgb(50, 30, 30));
+  f.glow(s, 0.41, 0.32, 0.63, 0.69, sunlight, 0.77);
+  const z = 0.056 * math.sin(s.t * 0.12);
+  const dark = g.rgb(37, 26, 38);
+  for (let i: i32 = -3; i < 6; i++) {
+    const x = (i as f32) * 0.264 + z;
+    f.ribbon(s, x, 0, x + 0.026, 0, x + 0.325, 1, x + 0.29, 1, dark, 0.59);
+  }
+  for (let j: i32 = 0; j < 4; j++) {
+    const y = (j as f32) * 0.35 + z;
+    f.beam(s, 0, y, 1, y - 0.33, 0.043 * s.d, dark, 0.53);
+  }
+  f.stars(s, 115, 1, sunlight, 0.65);
+}
+
+export fn kaleidoscope(s: f.Field): void {
+  const gold = g.rgb(248, 195, 97);
+  const aqua = g.rgb(29, 197, 168);
+  f.base(s, g.rgb(8, 26, 43), g.rgb(14, 54, 61));
+  f.glow(s, 0.53, 0.5, 0.54, 0.84, aqua, 0.32);
+  let steps: i32 = 7;
+  if (s.small) { steps = 3; }
+  for (let n: i32 = 0; n < steps; n++) {
+    const r = (n as f32) * 0.092 + 0.115;
+    let spin = s.t * 0.047;
+    if (n % 2 == 0) { spin = -spin; }
+    const color = u.mix(gold, aqua, r);
+    for (let i: i32 = 0; i < 14; i++) {
+      const a = (i as f32) * math.pi() / 7 + spin;
+      const dx = math.cos(a) * s.d / s.w;
+      const dy = math.sin(a) * s.d / s.h;
+      const x = 0.53 + r * dx;
+      const y = 0.5 + r * dy;
+      const x1 = 0.53 + (r + 0.092) * math.cos(a + 0.19) * s.d / s.w;
+      const y1 = 0.5 + (r + 0.092) * math.sin(a + 0.19) * s.d / s.h;
+      const x2 = 0.53 + (r + 0.092) * math.cos(a - 0.19) * s.d / s.w;
+      const y2 = 0.5 + (r + 0.092) * math.sin(a - 0.19) * s.d / s.h;
+      f.ribbon(s, x, y, x1, y1, x + 0.163 * dx, y + 0.163 * dy, x2, y2, color, 0.18);
+      f.beam(s, x, y, x1, y1, 1.2, color, 0.78);
+      f.beam(s, x, y, x2, y2, 1.2, color, 0.78);
+    }
+  }
+}
+
+export fn clouds(s: f.Field): void {
+  const silver = g.rgb(234, 209, 206);
+  const blue = g.rgb(65, 105, 168);
+  f.base(s, blue, g.rgb(163, 146, 176));
+  f.glow(s, 0.53, 0.35, 0.46, 0.52, g.rgb(255, 226, 174), 0.71);
+  for (let l: i32 = 0; l < 4; l++) {
+    const k = (l as f32) * 0.25;
+    const tone = u.mix(silver, blue, k);
+    for (let j: i32 = 0; j < 11; j++) {
+      const x = f.wrap((j as f32) / 11 + s.t * (0.006 + k * 0.01)) * 1.4 - 0.2;
+      const y = 0.48 + k * 0.6 + f.seed(j + l * 11) * 0.1;
+      const r = 0.14 + f.seed(j + l * 8) * 0.13;
+      f.glow(s, x, y, r, 1.12 * r, tone, 0.84);
+    }
+  }
+}
+
+export fn city(s: f.Field): void {
+  const light = g.rgb(249, 183, 119);
+  f.base(s, g.rgb(18, 36, 67), g.rgb(89, 50, 90));
+  f.glow(s, 0.47, 0.54, 0.8, 0.41, g.rgb(221, 113, 118), 0.8);
+  f.stars(s, 87, 0.34, light, 0.83);
+  for (let l: i32 = 0; l < 3; l++) {
+    const col = u.mix(g.rgb(79, 66, 97), g.rgb(6, 11, 30), (l as f32) * 0.44);
+    const n: i32 = 19 - l * 3;
+    for (let i: i32 = 0; i < n; i++) {
+      const w = 1 / (n as f32);
+      const x = w * (i as f32);
+      const y = 0.24 + (l as f32) * 0.16 + 0.33 * f.seed(i + l * 19);
+      f.layer(s, x, y, w + 0.001, 1 - y, col, 1);
+      if (i % 3 == 0) { f.beam(s, x + w / 2, y, x + w / 2, y - 0.09, 1.5, col, 1); }
+      const rows = f.count(s, 16);
+      for (let row: i32 = 0; row < rows; row++) {
+        const v = y + 0.027 + (row as f32) * 0.039;
+        const k = f.seed(i * 27 + row);
+        if (v < 1 && k > 0.4) {
+          f.layer(s, x + 0.18 * w, v, w * 0.33, 0.008, light, 0.24 + 0.4 * f.wave(s.t * 0.57 + k * 31));
+          if (k > 0.7) { f.layer(s, x + 0.65 * w, v, w * 0.17, 0.008, light, 0.62); }
+        }
+      }
+    }
+  }
+}

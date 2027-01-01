@@ -1,0 +1,200 @@
+import { math } from "std";
+import * as g from "xframe/graphics";
+import * as b from "./host";
+import * as u from "./ui";
+import * as icon from "./icons";
+import * as control from "./controls";
+import * as lyric from "./lyric_view";
+
+fn material(p: u.Ui, radius: f32): void {
+  const w = p.w;
+  const h = p.h;
+  const t = p.t * 0.37;
+  let mode = b.get("material");
+  if (p.id == 2 && b.get("cardMaterial") > 0) { mode = b.get("cardMaterial") - 1; }
+  if (mode == 4) {
+    g.rect(p.c, 6, 5, w - 12, h - 12, radius, 0, p.base, 0.04);
+    return;
+  }
+  if (mode == 3) {
+    g.rect(p.c, 6, 5, w - 12, h - 12, radius, 0, u.mix(p.base, p.tone, 0.14), 1);
+    return;
+  }
+  const base = u.mix(p.base, p.tone, 0.11);
+  const opposite = g.rgb(147, 123, 217);
+  const x = 0.18 + 0.08 * math.sin(t);
+  for (let i: i32 = 0; i < 6; i++) {
+    const o = (i as f32) + 0.5;
+    g.rect(p.c, o + 1, o + 2, w - 2 * o - 2, h - 2 * o - 2, radius + 6 - o, 1.3, g.rgb(0, 0, 0), o * 0.024);
+  }
+  if (g.roundClip(p.c, 6, 5, w - 12, h - 12, radius)) {
+    g.gradient(p.c, 0, 0, w, h, 0, base, p.base, 0.99, false);
+    u.glow(p, x * w, -20, w * 0.85, h * 0.76, p.tone, 0.27);
+    if (mode == 0) {
+      u.glow(p, w * 0.92, h * 0.76, w * 0.84, h * 0.9, p.tone, 0.108);
+    } else if (mode == 1) {
+      for (let n: i32 = 0; n < 18; n++) {
+        const k = (n as f32) / 18;
+        const r = (k * 1.12 + 0.22 + math.sin(t - k * 5) * 0.04) * w;
+        g.oval(p.c, w * (0.91 + 0.17 * math.sin(k * 4 + t)), h * 0.1 - k * 48, r * 0.77, r, 12, p.tone, 0.055);
+        g.oval(p.c, w * (0.91 + 0.17 * math.sin(k * 4 + t)), h * 0.1 - k * 48, r * 0.77, r, 1, p.accent, 0.077);
+      }
+    } else {
+      for (let n: i32 = 0; n < 16; n++) {
+        const k = (n as f32) / 16;
+        const y = h * (0.43 + math.sin(t + k * 5) * 0.28);
+        const hue = u.mix(p.tone, opposite, k);
+        u.glow(p, k * w, y, w * 0.16, h * 0.68, hue, 0.11);
+      }
+    }
+    g.popClip(p.c);
+  }
+  g.rect(p.c, 6.5, 5.5, w - 13, h - 13, radius, 1, p.ink, 0.16);
+}
+
+fn toolbar(p: u.Ui, card: boolean): void {
+  const y: f32 = 35;
+  if (u.hit(p, "settings", 1, 22, 18, 180, 32)) {
+    g.rect(p.c, 22, 18, 180, 32, 10, 0, p.ink, 0.08);
+  }
+  if (b.flag("capturing")) { u.spectrum(p, 31, y, 20, 22, 5, 1); }
+  else { u.glyph(p, icon.note(), 40, y, 16, p.accent, 1); }
+  u.label(p, b.str("player"), 60, y - 13, 123, 26, 12, 1, p.ink, 0.86);
+  const arrow = u.min(128, g.measure(p.c, b.str("player"), 12, 1) + 11);
+  u.glyph(p, icon.down(), 60 + arrow, y, 10, p.ink, 0.6);
+  if (card) {
+    u.button(p, "settings", 0, icon.gear(), p.w - 138, y, 15, 30, false, true);
+    u.button(p, "compact", 0, icon.mini(), p.w - 104, y, 15, 30, false, true);
+    let pin = icon.pin();
+    if (b.flag("pin")) { pin = icon.pinned(); }
+    u.button(p, "pin", 0, pin, p.w - 70, y, 15, 30, b.flag("pin"), true);
+    u.button(p, "close", 0, icon.close(), p.w - 36, y, 14, 30, false, true);
+  } else {
+    if (b.flag("panelLock")) { u.button(p, "drag", 0, icon.move(), p.w - 179, y, 14, 29, false, true); }
+    else { u.button(p, "panelCompact", -10000, icon.mini(), p.w - 179, y, 14, 29, false, true); }
+    u.button(p, "settings", 0, icon.gear(), p.w - 142, y, 16, 32, false, true);
+    u.button(p, "card", 0, icon.card(), p.w - 106, y, 16, 32, b.flag("card"), true);
+    let pin = icon.pin();
+    if (b.flag("panelLock")) { pin = icon.pinned(); }
+    u.button(p, "panelLock", 0, pin, p.w - 70, y, 16, 32, b.flag("panelLock"), true);
+    u.button(p, "close", 0, icon.down(), p.w - 34, y, 16, 32, false, true);
+  }
+}
+
+fn header(p: u.Ui, card: boolean): void {
+  let size: f32 = 94;
+  let top: f32 = 67;
+  if (card) { size = 76; top = 62; }
+  let x = size + 52;
+  const visible = (card && b.flag("cardArt")) || (!card && b.flag("panelArt"));
+  if (!visible) { x = 31; }
+  const w = p.w - x - 76;
+  const y = top + size / 2;
+  if (visible) {
+    let radius: f32 = 16;
+    let spin: f32 = 0;
+    if (b.flag("discCover")) { radius = size / 2; spin = b.real("spin", 0); }
+    u.glow(p, size * 0.5 + 35, y + 11, size * 0.78, size, p.tone, 0.19);
+    g.rect(p.c, 31, top + 4, size, size, radius, 0, p.base, 0.35);
+    u.art(p, 31, top, size, radius, spin);
+    if (u.hit(p, "art", 0, 31, top, size, size)) {
+      g.rect(p.c, 31, top, size, size, radius, 0, p.base, 0.38);
+      u.glyph(p, icon.full(), 31 + size / 2, y, 24, p.ink, 1);
+    }
+  }
+  let titleSize: f32 = 23;
+  if (card) { titleSize = 20; }
+  u.media(p, u.title(), x, y - 37, w, 34, titleSize, 1, p.ink, 1);
+  u.media(p, u.artist(), x, y - 2, w, 22, 14, 0, p.ink, 0.8);
+  u.label(p, b.str("album"), x, y + 20, w, 20, 12, 0, p.ink, 0.56);
+  control.heart(p, p.w - 46, y);
+}
+
+fn compact(p: u.Ui): void {
+  const card = p.id == 2;
+  let x: f32 = 22;
+  if ((card && b.flag("cardArt")) || (!card && b.flag("panelArt"))) {
+    u.art(p, 22, 23, 60, 11, 0);
+    b.hit(p.id, 22, 23, 60, 60, "art", 0);
+    x = 96;
+  }
+  u.media(p, u.title(), x, 23, 250 - x, 28, 17, 1, p.ink, 1);
+  if ((card || b.flag("panelLyrics")) && b.str("line").length > 0) { lyric.current(p, x, 51, 340 - x, 26, 14, 0); }
+  else { u.media(p, u.artist(), x, 51, 340 - x, 26, 13, 0, p.ink, 0.8); }
+  if (card) {
+    u.button(p, "compact", 0, icon.restore(), 276, 34, 15, 29, false, true);
+    u.button(p, "pin", 0, icon.pin(), 310, 34, 15, 29, b.flag("pin"), true);
+  } else {
+    u.button(p, "panelCompact", -10000, icon.restore(), 276, 34, 15, 29, false, true);
+    u.button(p, "panelLock", 0, icon.pin(), 310, 34, 15, 29, b.flag("panelLock"), true);
+  }
+  u.button(p, "close", 0, icon.close(), 344, 34, 13, 29, false, true);
+  control.progress(p, 23, 97, p.w - 46, false);
+  u.label(p, b.str("elapsed"), 23, 105, 59, 26, 12, 4, p.ink, 0.72);
+  control.small(p, p.w / 2, 119, 35);
+  u.button(p, "settings", 0, icon.gear(), 342, 119, 15, 26, false, true);
+  control.heart(p, 296, 119);
+}
+
+fn footer(p: u.Ui): void {
+  const y = p.h - 47;
+  control.volume(p, 42, y, 90, b.get("volume"), -1, b.flag("muted"));
+  if (b.flag("volumeShown")) { u.label(p, b.str("volume"), 163, y - 11, 54, 22, 12, 4, p.ink, 0.9); }
+  u.button(p, "settings", 2, icon.lyrics(), p.w - 123, y, 17, 32, false, true);
+  u.button(p, "settings", 3, icon.speaker(), p.w - 82, y, 17, 32, false, true);
+  u.button(p, "art", 0, icon.full(), p.w - 41, y, 17, 32, false, true);
+}
+
+export fn draw(p: u.Ui): void {
+  material(p, 24);
+  const card = p.id == 2;
+  if ((card && b.flag("compact")) || (!card && b.flag("panelCompact"))) {
+    compact(p);
+    u.toast(p, 67);
+    return;
+  }
+  toolbar(p, card);
+  header(p, card);
+  let top: f32 = 177;
+  let size: f32 = 20;
+  let controls: f32 = 56;
+  let gap: f32 = 69;
+  if (card) { top = 146; size = 17; controls = 49; gap = 59; }
+  const y = p.h - 168;
+  size = u.min((y - top - 15) * 0.235, size * (b.get("fontScale") as f32) / 100);
+  if (card || b.flag("panelLyrics")) { lyric.cylinder(p, 28, top, p.w - 56, y - 15 - top, size, false); }
+  control.progress(p, 32, y, p.w - 64, true);
+  control.transport(p, p.w / 2, p.h - 107, gap, controls);
+  footer(p);
+  u.toast(p, p.h - 211);
+}
+
+export fn preview(p: u.Ui): void {
+  const hint = b.get("dropHint");
+  if (hint > 0) {
+    material(p, 31);
+    u.art(p, 17, 14, 46, 23, 0);
+    let caption = "按住拖动胶囊";
+    let detail = "松开取消  ·  拖动后可移位";
+    if (hint == 2) { caption = "松开，停靠到任务栏"; detail = "自动选择可用的空位"; }
+    if (hint == 3) { caption = "松开，进入专注模式"; detail = "退出后胶囊回到原位"; }
+    if (hint == 4 || hint == 5) {
+      caption = "松开，放在这里";
+      if (hint == 5) { caption = "松开，移到此显示器"; }
+      detail = "按 Esc 取消";
+      if (b.flag("dragFocus")) { detail = "拖到屏幕顶部进入专注"; }
+      else if (b.flag("dragBack")) { detail = "拖到任务栏恢复停靠"; }
+    }
+    u.label(p, caption, 76, 14, 177, 25, 15, 1, p.ink, 1);
+    u.label(p, detail, 76, 39, 177, 20, 12, 0, p.accent, 1);
+    return;
+  }
+  material(p, 20);
+  u.art(p, 22, 22, 68, 13, 0);
+  u.media(p, u.title(), 105, 19, 191, 26, 16, 1, p.ink, 1);
+  u.media(p, u.artist(), 105, 45, 191, 20, 12, 0, p.ink, 0.72);
+  if (b.str("line").length > 0) { lyric.current(p, 105, 68, 191, 23, 13, 0); }
+  else { u.label(p, b.str("player"), 105, 68, 191, 23, 13, 1, p.accent, 1); }
+  g.rect(p.c, 25, 98, 274, 2, 1, 0, p.ink, 0.14);
+  if (u.percent() > 0) { g.rect(p.c, 25, 98, 274 * u.percent(), 2, 1, 0, p.accent, 0.94); }
+}

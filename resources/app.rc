@@ -1,0 +1,46 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "xmb_build.h"
+101 ICON "build/app.ico"
+1 RT_MANIFEST "resources/app.manifest"
+102 DIALOGEX 0, 0, 298, 154
+STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "XMediaBar · 连接本机 SPW Lyrics"
+FONT 9, "Microsoft YaHei UI"
+BEGIN
+    LTEXT "从椒盐音乐的 SPW Lyrics 插件复制本地歌词 API 令牌。", -1, 12, 12, 272, 13
+    LTEXT "仅用于本机只读订阅。请勿输入账号密码。", -1, 12, 27, 272, 13
+    LTEXT "127.0.0.1 端口", -1, 12, 49, 74, 13
+    EDITTEXT 1001, 91, 46, 73, 16, ES_NUMBER | WS_TABSTOP
+    LTEXT "API 访问令牌", -1, 12, 74, 74, 13
+    EDITTEXT 1002, 91, 71, 194, 16, ES_PASSWORD | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT "令牌和端口由当前 Windows 用户加密保存。", 1003, 12, 98, 272, 15
+    DEFPUSHBUTTON "保存并启用", IDOK, 147, 124, 74, 20
+    PUSHBUTTON "取消", IDCANCEL, 229, 124, 56, 20
+END
+1 VERSIONINFO
+ FILEVERSION XMB_VERSION_WORDS
+ PRODUCTVERSION XMB_VERSION_WORDS
+ FILEFLAGSMASK 0x3FL
+ FILEFLAGS 0x02L
+ FILEOS 0x40004L
+ FILETYPE 0x01L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "XMediaBar Desktop Media Controls\0"
+            VALUE "FileVersion", XMB_VERSION_STRING
+            VALUE "InternalName", "XMediaBar\0"
+            VALUE "OriginalFilename", "XMediaBar.exe\0"
+            VALUE "ProductName", "XMediaBar\0"
+            VALUE "ProductVersion", XMB_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

@@ -1,0 +1,201 @@
+import * as timing from "./timing";
+import * as layout from "./bar_layout";
+import * as icon from "./icons";
+import * as g from "xframe/graphics";
+import * as b from "./host";
+import * as u from "./ui";
+import * as lyric from "./lyric_view";
+import * as control from "./controls";
+
+// Water rings stay inside the pill so transparent corners remain click-through.
+fn water(p: u.Ui): void {
+  const time = b.real("ripple", 0);
+  const center = p.h / 2;
+  const value = b.get("volume");
+  if (value < 0) { return; }
+  const opacity = (b.get("opacity") as f32) / 100;
+  g.rect(p.c, 0, 0, p.w, p.h, center, 0, p.base, opacity);
+  const edge = (p.w - 2) * (value as f32) / 100;
+  if (edge > 0 && g.clip(p.c, 0, 0, edge, p.h)) {
+    g.gradient(p.c, 0, 0, p.w, p.h, center, p.tone, p.accent, 0.36, false);
+    g.popClip(p.c);
+  }
+  if (b.flag("wave") && b.flag("motion") && g.clip(p.c, center, 1, p.w - p.h, p.h - 2)) {
+    for (let n: i32 = 0; n < 4; n++) {
+      const t = time - (n as f32) * 0.13;
+      if (t > 0) {
+        const r = (0.06 + t * 0.63) * p.w;
+        g.oval(p.c, edge, center, r, 0.65 * r, 1.5, p.accent, (1 - t) * 0.38);
+      }
+    }
+    g.popClip(p.c);
+  }
+  u.glyph(p, control.speakerIcon(), center, center, 16, p.ink, 1);
+  if (p.w > 160) { u.label(p, b.str("player"), p.h, 0, p.w - p.h - 84, p.h, 13, 0, p.ink, 0.92); }
+  u.label(p, b.str("volume"), p.w - 79, 0, 62, p.h, 15, 21, p.ink, 1);
+}
+
+fn styleOf(base: u32): u32 {
+  if (b.flag("barItalic")) { return base | 32; }
+  return base;
+}
+
+fn words(p: u.Ui, x: f32, w: f32, compact: boolean): void {
+  const height = p.h;
+  const scale = (b.get("fontScale") as f32) / 100;
+  const hasLine = b.str("line").length > 0 && (b.flag("taskLyrics") || p.id == 5);
+  const second = lyric.secondary(0, false);
+  if (b.flag("notice") && w > 90) {
+    u.moving(p, b.str("notice"), x, 0, w, height, 13, 0, p.accent, 1);
+    return;
+  }
+  if (!compact && b.flag("twoLines") && height >= 35 && w > 105) {
+    const size = u.min(height * 0.35, 13.3 * scale);
+    const subSize = u.min(height * 0.32, 11.3 * scale);
+    if (hasLine && b.get("barSecond") == 1) {
+      let factor: f32 = 0;
+      if (b.flag("motion") && b.flag("timed") && b.get("row") > 0) {
+        factor = timing.shift(b.get("lyricTime"), b.get("start"), b.get("end"));
+      }
+      const stride = height * 0.47;
+      const y = 1 + factor * stride;
+      if (g.clip(p.c, x, 1, w, height - 2)) {
+        if (factor > 0) { u.moving(p, b.text("line", -1), x, y - stride, w, stride, size, styleOf(1), p.ink, factor * 0.67); }
+        lyric.current(p, x, y, w, stride, size + (subSize - size) * factor, styleOf(1));
+        let following = b.text("line", 1);
+        if (following.length == 0) { following = u.title(); }
+        u.moving(p, following, x, y + stride, w, stride, subSize, styleOf(0), p.ink, 0.72);
+        g.popClip(p.c);
+      }
+    } else if (hasLine && second.length > 0 && b.get("barSecond") == 0) {
+      lyric.current(p, x, 1, w, height * 0.51, size, styleOf(1));
+      u.moving(p, second, x, height * 0.46, w, height * 0.48, subSize, 0, p.ink, 0.7);
+    } else {
+      u.media(p, u.title(), x, 1, w, height * 0.51, u.min(height * 0.35, 13.3), 1, p.ink, 1);
+      if (hasLine) { lyric.current(p, x, height * 0.46, w, height * 0.48, subSize, styleOf(0)); }
+      else { u.media(p, u.artist(), x, height * 0.46, w, height * 0.48, u.min(height * 0.32, 11.3), 0, p.ink, 0.68); }
+    }
+    return;
+  }
+  const size = u.min(height * 0.5, 14 * scale);
+  let style: u32 = 1;
+  if (compact) { style = 9; }
+  if (hasLine) { lyric.current(p, x, 0, w, height, size, styleOf(style)); }
+  else { u.media(p, u.title(), x, 0, w, height, u.min(height * 0.5, 14), style, p.ink, 1); }
+}
+
+fn tap(p: u.Ui, zone: string, x: f32, w: f32): void {
+  let action = b.get("barTap");
+  if (b.flag("barZones")) { action = b.get(zone); }
+  if (p.id == 5 || action == 0) { b.hit(p.id, x, 0, w, p.h, "panel", 0); }
+  else { b.hit(p.id, x, 0, w, p.h, "barPress", action); }
+}
+
+fn art(p: u.Ui, x: f32, d: f32): void {
+  const center = p.h / 2;
+  const y = center - d / 2;
+  const shape = b.get("barShape");
+  let radius = d / 2;
+  let angle: f32 = 0;
+  if (shape == 0) {
+    g.oval(p.c, x + d / 2, center, radius + 1, radius + 1, 0, g.rgb(5, 7, 10), 1);
+    if (b.flag("spin")) { angle = b.real("spin", 0); }
+  } else if (shape == 1) { radius = d * 0.24; }
+  else { radius = 2; }
+  u.art(p, x, y, d, radius, angle);
+  if (shape == 0 && p.art && d >= 22) {
+    g.oval(p.c, x + d / 2, center, 2.2, 2.2, 0, p.base, 0.94);
+    g.oval(p.c, x + d / 2, center, 3, 3, 0.7, p.ink, 0.6);
+  }
+  if (b.flag("coverOpensPlayer") && p.id != 5) { b.hit(p.id, x, 0, d, p.h, "openPlayer", 0); }
+  else { tap(p, "barTapArt", x, d); }
+}
+
+fn mask(p: u.Ui, compact: boolean): i32 {
+  if (compact) {
+    if (b.flag("gameControls") && b.flag("selected") && b.flag("barButtons")) { return 10; }
+    return 2;
+  }
+  let value: i32 = 0;
+  const game = p.id == 5;
+  const controls = (!game || b.flag("gameControls")) && b.flag("selected") &&
+    (!b.flag("hoverButtons") || b.at("over", p.id) != 0 || game);
+  if (b.flag("barCover")) { value = value | 1; }
+  if (b.flag("barText")) { value = value | 2; }
+  if (b.flag("barSpectrum") && b.flag("capturing")) { value = value | 4; }
+  if (controls && b.flag("barButtons") && p.w > 179) { value = value | 8; }
+  if (controls && b.flag("barHeart")) { value = value | 16; }
+  if (controls && b.flag("barVolume")) { value = value | 32; }
+  if (controls && b.flag("barDevice")) { value = value | 64; }
+  return value;
+}
+
+fn element(p: u.Ui, kind: i32, x: f32, w: f32, compact: boolean): void {
+  const mid = x + w / 2;
+  const center = p.h / 2;
+  if (kind == 0) { art(p, x, w); }
+  if (kind == 1) {
+    tap(p, "barTapText", x, w);
+    words(p, x + 4, w - 8, compact);
+  }
+  if (kind == 2) {
+    tap(p, "barTapBands", x, w);
+    u.spectrum(p, x + 2, center, w - 4, p.h * 0.66, 9, 0.97);
+  }
+  if (kind == 3) { control.small(p, mid, center, w / 3); }
+  if (kind == 4) {
+    let symbol = icon.heart();
+    if (b.flag("heart")) { symbol = icon.heartFill(); }
+    u.button(p, "heart", 0, symbol, mid, center, 15, 25, b.flag("heart"), b.flag("hasTrack"));
+  }
+  if (kind == 5) { u.button(p, "mute", -1, control.speakerIcon(), mid, center, 15, 25, b.flag("muted"), b.get("volume") >= 0); }
+  if (kind == 6) { u.button(p, "showOutput", 0, icon.speaker(), mid, center, 15, 25, false, true); }
+}
+
+export fn draw(p: u.Ui): void {
+  const game = p.id == 5;
+  const compact = game && b.flag("gameCompact");
+  const center = p.h / 2;
+  let opacity = (b.get("opacity") as f32) / 100;
+  if (p.id == 6) { opacity = (b.get("floatOpacity") as f32) / 100; }
+  if (b.flag("followSystem") && !game && !b.flag("systemTransparent")) { opacity = 1; }
+  const shell = u.mix(p.base, p.tone, 0.12);
+  if (p.id == 6 && b.flag("floatAway")) {
+    g.rect(p.c, 0, 0, p.w, p.h, center, 0, p.base, 0.048);
+    return;
+  }
+  let radius = center;
+  if (!game && b.flag("barShape")) { radius = 11; }
+  if (b.flag("barGlass") || game) {
+    g.gradient(p.c, 0, 0, p.w, p.h, radius, shell, p.base, opacity, false);
+    g.rect(p.c, 0.5, 0.5, p.w - 1, p.h - 1, radius, 1, p.ink, 0.12);
+  } else {
+    // Keep hit testing on the spaces between letters with an almost clear fill.
+    g.rect(p.c, 0, 0, p.w, p.h, radius, 0, p.base, 0.009);
+  }
+  tap(p, "barTapGap", 0, p.w);
+  if (p.w < 86 || (p.id == 0 && b.flag("vertical"))) {
+    const size = u.min(p.w, p.h) - 5;
+    if (b.flag("barCover")) { art(p, (p.w - size) / 2, size); }
+    else { u.glyph(p, control.playIcon(), p.w / 2, center, size * 0.49, p.ink, 1); }
+    return;
+  }
+  if (b.flag("volumeShown")) { water(p); return; }
+  const plan = layout.arrange(p.w, p.h, b.get("barArtSize"), mask(p, compact));
+  let x = plan.inset;
+  for (let index: i32 = 0; index < 7; index++) {
+    const kind = b.at("component", index);
+    const size = layout.extent(plan, kind);
+    if (size > 6) { element(p, kind, x, size - 6, compact); }
+    x = x + size;
+  }
+  if (!b.flag("showProgress") || !b.flag("hasTrack") || p.w <= 146 || compact || b.get("duration") <= 0) { return; }
+  const left = center + 5;
+  const w = p.w - 2 * left;
+  let thick: f32 = 1.4;
+  if (b.flag("tapProgress") && u.supports(8)) {
+    if (u.hit(p, "seek", 0, left, p.h - 5, w, 5) || b.flag("seekPreview")) { thick = 3.2; }
+    g.line(p.c, left, p.h - 1.8, left + w, p.h - 1.8, thick, p.ink, 0.16);
+  }
+  if (u.percent() > 0) { g.line(p.c, left, p.h - 1.8, left + w * u.percent(), p.h - 1.8, thick, p.accent, 0.88); }
+}

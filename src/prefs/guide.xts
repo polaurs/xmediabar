@@ -1,0 +1,46 @@
+// A local help panel. Nothing here probes a player or starts a network call.
+import * as g from "xframe/graphics";
+import * as b from "../host";
+import * as s from "./parts";
+import * as u from "../ui";
+
+fn row(p: u.Ui, index: i32, name: string, detail: string): void {
+  const y = 201 + (index as f32) * 64;
+  u.label(p, name, 233, y - 15, 568, 26, 14, 1, p.ink, 1);
+  u.label(p, detail, 233, y + 11, 568, 23, 12.5, 0, p.ink, 0.69);
+}
+
+export fn details(p: u.Ui, tab: i32): void {
+  g.rect(p.c, 232, 126, 570, 43, 11, 0, p.ink, 0.043);
+  u.chip(p, "subPage", 3, "桌面音乐", 238, 132, 179, 31, tab == 3);
+  u.chip(p, "subPage", 4, "本地与插件", 428, 132, 179, 31, tab == 4);
+  u.chip(p, "subPage", 5, "流媒体与其他", 618, 132, 178, 31, tab == 5);
+  if (tab == 3) {
+    row(p, 0, "网易云音乐", "在设置的系统选项里开启 SMTC，再切一首歌。仅显示窗口标题时可能无法控制进度。");
+    row(p, 1, "QQ 音乐", "在常规设置的通知选项中启用系统媒体传输控件，切换歌曲后重新连接。");
+    row(p, 2, "酷狗音乐", "优先使用新版标准桌面客户端。退出迷你模式，打开播放页并保持窗口可见。");
+    row(p, 3, "酷我音乐", "开启桌面适配，保持播放页可见。同步红心需要播放器提供可识别的收藏状态。");
+    row(p, 4, "汽水音乐与波点音乐", "保留系统媒体控制，或打开播放器主窗口。仅识别到标题时，无法保证后台控制。");
+  } else if (tab == 4) {
+    row(p, 0, "foobar2000", "开启系统媒体控制。默认界面可显示进度，在本机启用 BeefWeb 组件可获得更多控制。");
+    row(p, 1, "洛雪音乐", "先尝试系统会话。要读取本机接口，需在播放器和连接选项里都开启 OpenAPI。");
+    row(p, 2, "AIMP", "开启桌面适配，在 AIMP 里播放本地曲目。通过 Remote SDK 连接，无需另装插件。");
+    row(p, 3, "iTunes 经典桌面版", "先启动 iTunes，再播放音乐。检查桌面适配，循环与随机播放取决于当前播放列表。");
+    row(p, 4, "MusicBee、AnyListen、椒盐与 MyPlayerGO", "启用系统媒体控制。MusicBee 可使用 mb_MediaControl 插件。请播放带曲名的音乐。");
+  } else {
+    row(p, 0, "Apple Music", "在 Windows 桌面版中播放歌曲。系统会话提供基础控制，播放页可提供额外按钮。");
+    row(p, 1, "Spotify", "启用桌面媒体键集成。要同步红心，请在 Spotify 页授权并绑定本机设备。");
+    row(p, 2, "YouTube Music", "优先使用桌面端或独立应用。若只看到浏览器，请在连接选项中允许其他会话并手动选择。");
+    row(p, 3, "没有出现歌曲", "确认两个程序都在同一桌面以普通权限运行。固定的来源已断开时，请恢复自动跟随。");
+    row(p, 4, "只有标题或无法控制", "检查系统媒体传输控件（SMTC）。辅助功能仅识别当前曲目能明确对应的按钮和滑块。");
+  }
+  s.rule(p, 510);
+  s.detail(p, "先让播放器开始播放，再重新连接。重新连接会保留已固定的来源。", 536);
+  u.chip(p, "subPage", 1, "连接选项", 232, 562, 124, 34, false);
+  u.chip(p, "subPage", 0, "返回媒体源", 365, 562, 128, 34, false);
+  if (b.flag("demo")) {
+    u.chip(p, "live", 0, "退出演示并连接", 606, 562, 196, 34, true);
+  } else {
+    u.chip(p, "retrySource", 0, "已设置好，重新连接", 606, 562, 196, 34, true);
+  }
+}
