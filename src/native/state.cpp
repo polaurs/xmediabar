@@ -191,7 +191,7 @@ void App::update_media() {
             snapshot=std::move(state);
             bool changed=identity!=snapshot->track.identity() || track.source!=snapshot->track.source;
             bool repaint=changed || track.playing!=snapshot->track.playing || track.picture!=snapshot->track.picture ||
-                track.durationSource!=snapshot->track.durationSource ||
+                track.durationSource!=snapshot->track.durationSource || track.localClock!=snapshot->track.localClock ||
                 track.caps!=snapshot->track.caps || track.shuffle!=snapshot->track.shuffle ||
                 track.repeat!=snapshot->track.repeat || track.favorite!=snapshot->track.favorite ||
                 track.duration!=snapshot->track.duration || std::abs(track.time(now)-snapshot->track.time(now))>350 ||

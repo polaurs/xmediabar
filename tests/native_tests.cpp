@@ -93,10 +93,10 @@ static bool clock_tests() {
     // CloudMusic may report the same raw time throughout multiple plays,
     // or publish a temporary all-zero range as it restarts the same song.
     clock={};track={};
-    auto cycle=[&](Tick now, TimelineSample sample, int mode=1, bool playing=true, double rate=1.,int hint=0){
+    auto cycle=[&](Tick now, TimelineSample sample, int mode=1, bool playing=true, double rate=1.,int hint=0,bool known=false){
         Track next;next.source=L"smtc/cloudmusic";next.player=L"网易云音乐";
         next.title=L"Loop fixture";next.artist=L"Studio";next.playing=playing;
-        next.repeat=mode;next.rate=rate;next.caps=Toggle|Seek;
+        next.repeat=mode;next.repeatKnown=known;next.rate=rate;next.caps=Toggle|Seek;
         clock.apply(next,track,sample,nullptr,now,hint);
         track=std::move(next);
     };
@@ -188,6 +188,99 @@ static bool clock_tests() {
     CHECK(track.duration==76000);
     tick(199000,{0,0,0,26},true,1.,nullptr,L"Next recording",L"smtc/cloudmusic");
     CHECK(!track.duration && !track.position);
+    // Desktop CloudMusic with no SMTC repeat, position, stamp or seek range.
+    // Grace at the end of the song must not add a second to every lap.
+    clock={};track={};
+    auto missing=[&](Tick ms,bool playing=true,double rate=1.,int hint=205000){
+        cycle(ms,{0,0,-1,0},0,playing,rate,hint);
+    };
+    missing(1000,true,1.,0);
+    missing(1800);
+    CHECK(track.position==800 && track.can_align() && !track.repeat && !(track.caps&(Seek|Repeat)));
+    missing(206150);
+    CHECK(track.position==205000 && !track.estimatedLoops);
+    missing(207000);
+    missing(207450);
+    CHECK(track.position==1450 && track.estimatedLoops==1);
+    CHECK(track.time(411250)==250);
+    missing(411320);
+    CHECK(track.position==320 && track.estimatedLoops==2);
+    missing(412810);
+    CHECK(track.position==1810 && track.estimatedLoops==2);
+    missing(1040800);
+    CHECK(track.position==14800 && track.estimatedLoops==5);
+    missing(1041800,false);
+    missing(1241800,false);
+    CHECK(track.position==15800 && track.time(1242800)==15800);
+    missing(1241800,true,2.);
+    missing(1337800,true,2.);
+    CHECK(track.position==2800 && track.estimatedLoops==6);
+    CHECK(clock.align(track,64000,1337800) && !clock.align(track,205000,1337800));
+    missing(1338050);
+    CHECK(track.position==64500 && track.estimatedLoops==6);
+    cycle(1338100,{23000,207000,0,25},0);
+    CHECK(track.position==23000 && !track.can_align() && !clock.align(track,15000,1338100));
+    tick(1338500,{0,0,-1,0},true,1.,nullptr,L"New",L"smtc/other");
+    CHECK(!track.estimatedLoops && !track.position && !track.localClock);
+    // A normal track change, a late correction and an explicit repeat-off
+    // mode must not be mistaken for an unreported single-track loop.
+    clock={};missing(2000000);
+    missing(2205400);
+    cycle(2206500,{0,0,-1,0},0,true,1.,210000);
+    CHECK(track.position==206500 && !track.estimatedLoops);
+    cycle(2214000,{0,0,-1,0},0,true,1.,210000,true);
+    CHECK(track.position==210000 && !track.estimatedLoops);
+    missing(2220000,true,1.,210000);
+    CHECK(track.position==210000 && track.repeatKnown && !track.estimatedLoops);
+    clock={};missing(2300000);
+    missing(2505300);
+    tick(2505500,{0,93000,0,41},true,1.,nullptr,L"Next recording",L"smtc/cloudmusic");
+    CHECK(!track.position && !track.estimatedLoops);
+    clock={};missing(2600000);
+    missing(2805500);
+    missing(2805600,false);
+    missing(2905600,false);
+    missing(2905600);
+    missing(2906400);
+    CHECK(track.position==1400 && track.estimatedLoops==1);
+    clock={};cycle(3000000,{},0,true,1.,205000);
+    cycle(3207000,{},0,true,1.,205000);
+    CHECK(track.position==2000 && track.estimatedLoops==1);
+    clock={};cycle(3300000,{184000,0,0,1},0,true,1.,205000);
+    cycle(3325000,{184000,0,0,1},0,true,1.,205000);
+    CHECK(track.position==4000 && track.estimatedLoops==1);
+    clock={};cycle(3400000,{0,0,0,1},0,true,1.,205000);
+    cycle(3605450,{0,0,0,2},0,true,1.,205000);
+    cycle(3606500,{0,0,0,3},0,true,1.,205000);
+    CHECK(track.position==1500 && track.estimatedLoops==1);
+    clock={};cycle(3700000,{0,0,-1,0},2,true,1.,205000);
+    cycle(3908500,{0,0,-1,0},2,true,1.,205000);
+    CHECK(track.position==205000 && !track.estimatedLoops);
+    clock={};cycle(4000000,{12000,205000,0,1},0);
+    for(int i=1;i<=198;++i)cycle(4000000+i*1000,{12000,205000,0,1+i},0);
+    CHECK(track.estimatedLoops==1 && track.position==5000);
+    clock={};cycle(4300000,{204500,205000,0,1});
+    cycle(4300900,{204500,205000,0,1},1,false);
+    CHECK(track.position==400 && track.time(4400900)==400);
+    // A working desktop clock outranks an unchanged SMTC position even
+    // when the latter still reports a full time range.
+    clock={};track={};
+    auto observed=[&](Tick now,int position,int duration){
+        desk.sampled=now;desk.position=position;desk.duration=duration;
+        Track next;next.source=L"smtc/cloudmusic";next.player=L"网易云音乐";next.title=L"Desk";next.playing=true;
+        clock.apply(next,track,{195000,205000,0,1},&desk,now);
+        track=std::move(next);
+    };
+    observed(4500000,195000,205000);
+    observed(4509000,204000,205000);
+    observed(4511000,900,205000);
+    CHECK(track.position==900 && !track.localClock && !track.estimatedLoops);
+    observed(4513000,190000,310000);
+    CHECK(track.position==2900 && track.localClock);
+    observed(4514000,3970,205000);
+    CHECK(!track.localClock && track.position==3900);
+    observed(4519700,3970,205000);
+    CHECK(track.localClock && track.position==9600);
     return true;
 }
 static bool transport_tests() {
@@ -563,10 +656,22 @@ static bool settings_tests(fs::path const& dir){
     second.remember(custom,{});second.remember(t,{}); CHECK(second.tracks.empty());
     CHECK(write_atomic(first.root/L"settings.json",R"({"folder":"C:\\Legacy"})"));
     Preferences legacy;legacy.root=first.root;legacy.load();
+    CHECK(!legacy.get(L"telemetry") && !legacy.options().diagnostics);
+    CHECK(legacy.set(L"telemetry",1) && legacy.save());
+    Preferences opted;opted.root=legacy.root;opted.load();
+    CHECK(opted.get(L"telemetry")==1 && opted.options().diagnostics);
+    opted.temporary=true;CHECK(!opted.options().diagnostics);
+    CHECK(legacy.set(L"telemetry",0) && legacy.save());
+    opted.temporary=false;opted.load();CHECK(!opted.get(L"telemetry") && !opted.options().diagnostics);
     CHECK(legacy.folders.size()==1 && legacy.folders.front()==L"C:\\Legacy");
     CHECK(legacy.add_folder(L"C:\\Fresh") && legacy.save());
     legacy.folders.clear();legacy.load();
     CHECK(legacy.folders.size()==2 && legacy.folders[0]==L"C:\\Legacy" && legacy.folders[1]==L"C:\\Fresh");
+    for(auto bad:{"2","-1","1.1","true","\"1\"","null"}){
+        CHECK(write_atomic(first.root/L"settings.json",string("{\"options\":{\"telemetry\":")+bad+"}}"));
+        Preferences off;off.root=first.root;off.load();
+        CHECK(!off.get(L"telemetry") && !off.options().diagnostics);
+    }
     CHECK(write_atomic(first.root/L"settings.json","{malformed"));
     Preferences third;third.root=first.root;third.load();
     CHECK(!third.get(L"sourceOrder") && third.tracks.empty());

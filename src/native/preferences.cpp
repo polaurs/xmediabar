@@ -51,7 +51,7 @@ const std::map<wstring,Item,std::less<>> defaults={
     {L"photoActive",{0,0,1}},{L"photoSaved",{0,0,1}},{L"photoShade",{45,12,88}},
     {L"focusAutoHide",{1,0,1}},{L"focusGlow",{1,0,1}},{L"focusRows",{0,0,2}},
     {L"focusWords",{0,0,2}},{L"focusStrength",{1,0,2}},
-    {L"updateAuto",{0,0,1}},{L"updateDay",{0,0,1000000}},
+    {L"updateAuto",{0,0,1}},{L"updateDay",{0,0,1000000}},{L"telemetry",{0,0,1}},
     {L"cloudArt",{0,0,1}},{L"localArt",{1,0,1}},{L"spwEnabled",{0,0,1}},
     {L"focusLyrics",{1,0,1}},{L"gameWidth",{360,180,760}},{L"mirror",{0,0,1}}
 };
@@ -128,7 +128,8 @@ bool Preferences::move_component(int from,int to) {
     changed();return true;
 }
 Options Preferences::options() const {
-    return {bool(get(L"other")),bool(get(L"desktop")),bool(get(L"beefweb")),bool(get(L"lx")),pinned};
+    return {bool(get(L"other")),bool(get(L"desktop")),bool(get(L"beefweb")),bool(get(L"lx")),pinned,
+            !temporary && !root.empty() && get(L"telemetry")==1};
 }
 TrackPrefs Preferences::song(wstring const& id) const {
     auto it=tracks.find(id);return it!=tracks.end()?it->second:TrackPrefs{};
@@ -203,6 +204,10 @@ void Preferences::load() {
         if(!json)return;
         if(auto options=object(json,L"options")) for(auto const& [key,item]:defaults) {
             double v=number(options,key.c_str(),item.initial);
+            if(key==L"telemetry") {
+                auto consent=options.GetNamedValue(key,nullptr);
+                v=consent && consent.ValueType()==js::JsonValueType::Number && consent.GetNumber()==1?1:0;
+            }
             if(key==L"sourceOrder" && (v<0 || v>7 || v!=std::floor(v)))v=0;
             set(key,int(clamp(v,double(item.low),double(item.high))));
         }
@@ -271,7 +276,7 @@ void Preferences::load() {
             p.heart=number(rec,L"heart")!=0;
             if(!p.empty())tracks[id]=std::move(p);
         }
-    } catch(...) { /* preserve defaults for malformed fields */ }
+    } catch(...) { set(L"telemetry",0); } // Never infer consent from a partially loaded file.
     dirty=0;
 }
 bool Preferences::save() {

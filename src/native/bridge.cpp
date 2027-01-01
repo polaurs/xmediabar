@@ -71,6 +71,7 @@ XMB bool xmb_next() noexcept try {
 } catch(...){failed();return false;}
 XMB bool xmb_begin(int i) noexcept try {
     if(!app->redraw(i))return false;
+    if(app->diagnostics.enabled())app->drawStart=ticks();
     auto& v=app->views[i];
     v.hovered=v.over?v.hit(v.mx,v.my):Hit{};
     v.hits.clear();return true;

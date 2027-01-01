@@ -30,7 +30,21 @@ void App::set(wstring_view key,int value) {
         if(searchOpen && !quiet)SetFocus(views[Settings].window);
     }
     else if(key==L"searchIndex")searchIndex=clamp(value,0,127);
-    else if(key==L"subPage")subPage=clamp(value,0,page<=2?6:5);
+    else if(key==L"subPage"){
+        subPage=clamp(value,0,page<=2?6:5);
+        if(page==8 && subPage==3)refresh_reports();
+    }
+    else if(key==L"telemetry") {
+        if(quiet || demo || !persist || prefs.root.empty()){toast(L"退出演示后可启用本地诊断");return;}
+        if(!prefs.set(key,value==1))return;
+        configure_diagnostics();
+        if(!prefs.save()) {
+            prefs.set(key,0);diagnostics.stop();
+            toast(L"本次诊断已关闭，设置保存失败，请检查本地目录");
+        }
+        media.configure(prefs.options());
+        refresh_reports();
+    }
     else if(key==L"gallery"){gallery=value!=0;focusInput=now;focusIdle=false;}
     else if(key==L"galleryPage")galleryPage=clamp(value,0,2);
     else if(key==L"sourcePage")sourcePage=clamp(value,0,max(0,(get(L"sources")-1)/5));
@@ -253,6 +267,7 @@ void App::command(wstring_view key,int value,int origin) {
         if(needLayout && !renderTest)layout(nextLayout==0);
         update_clock();return;
     }
+    if(key.starts_with(L"diag")) {diagnostic_action(key,value);return;}
     if(key==L"show") {
         if(value==Panel)flyoutOrigin=origin;
         if(value==Panel && !quiet)panel_request(true);
@@ -350,6 +365,14 @@ void App::command(wstring_view key,int value,int origin) {
             v.browseRow=next;v.browseUntil=now+5500;v.dirty=true;
         } else {plainRow=next;invalidate();}
     }
+    else if(key==L"alignLyrics") {
+        auto doc=document();
+        if(!get(L"canAlign") || !doc || !doc->timed || !doc->at(value))return;
+        int start=bounded_ms(int64_t(doc->at(value)->start)-doc->offset-lyric_offset());
+        if(track.duration && start>=track.duration){toast(L"这句已超出歌曲时长");return;}
+        media.queue({Control::AlignLyrics,start,track.source,identity});
+        for(auto& v:views)v.follow();
+    }
     else if(key==L"jump") {
         auto doc=document();
         if(doc && doc->at(value)) {
@@ -427,6 +450,7 @@ void App::command(wstring_view key,int value,int origin) {
         photo.reset();photoError=false;
         stop_recording();searchOpen=false;searchText.clear();
         if(!demo) {
+            diagnostics.stop();reports={};reportIndex=0;
             prefs.save();livePrefs=prefs;demo=true;prefs=Preferences{};prefs.temporary=true;
             media.configure(Options{false,false,false,false,L"demo/none"});
             updates.close();updateInfo={};
@@ -441,7 +465,9 @@ void App::command(wstring_view key,int value,int origin) {
             else {prefs=Preferences{};prefs.root=data_root();prefs.load();}
             startupMode=link::current(exe_path().parent_path());
             identity.clear();playerKey.clear();track={};song={};mix={};lyrics.reset();snapshot.reset();reset_choices();reload_art();
+            configure_diagnostics();
             sourceStatus=L"正在连接播放器…";media.start(prefs.options());spotify.start(prefs.root);
+            if(page==8 && subPage==3)refresh_reports();
         }
         autoCard=false;cardDismissed=false;changeUntil=0;customPanel=false;
         activate(Deck,prefs.get(L"deck")!=0);

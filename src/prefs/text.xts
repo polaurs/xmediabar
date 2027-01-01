@@ -200,7 +200,11 @@ fn calibration(p: u.Ui): void {
     s.detail(p, "单曲值优先，和播放器默认值不会叠加。点击「跟随播放器」取消单曲校准。", 465);
   } else { s.detail(p, "播放歌曲后可设置单曲偏移。", 374); }
   s.rule(p, 496);
-  s.detail(p, "正值让歌词提前，负值让歌词延后。点击中间数值可归零，单曲归零后仍保持独立。", 532);
+  if (b.flag("canAlign")) {
+    s.detail(p, "网易云未提供实时进度。在面板滚动到正在唱的歌词，点「按这句对齐」即可校准本轮。", 532);
+  } else {
+    s.detail(p, "正值让歌词提前，负值让歌词延后。点击中间数值可归零，单曲归零后仍保持独立。", 532);
+  }
   s.detail(p, "校准同步作用于逐字高亮、点句跳转和歌词时间标记。歌词文件本身的偏移仍然有效。", 565);
 }
 
@@ -383,15 +387,60 @@ fn startup(p: u.Ui): void {
   s.detail(p, "退出后等待播放器重新启动。可在托盘右键菜单选择「退出并暂停本次联动」。", 591);
 }
 
+fn diagnostics(p: u.Ui): void {
+  const enabled = b.flag("telemetry");
+  const count = b.get("diagCount");
+  const index = b.get("diagIndex");
+  if (b.flag("demo")) {
+    s.label(p, "本地遥测分析", 148);
+    u.label(p, "退出演示后可开启", 610, 134, 192, 28, 13, 16, p.dim, 1);
+  } else {
+    s.toggle(p, "telemetry", "本地遥测分析", 148);
+  }
+  s.detail(p, "默认关闭。开启后仅保存异常，不会自动上传。关闭后立即停止采集，已有记录可手动清空。", 184);
+  s.detail(p, "记录性能、机型、系统版本、播放时间轴，以及切歌前后的歌曲和歌词哈希。", 210);
+  s.detail(p, "不记录歌名、歌词原文、账号或文件路径。最多保留 60 MB，满后先删除最早的报告。", 236);
+  s.rule(p, 264);
+  s.header(p, "歌词同步", 297);
+  if (enabled && b.flag("hasTrack")) {
+    u.chip(p, "diagMark", 0, "标记歌词错位", 655, 281, 147, 33, true);
+    s.detail(p, "听到的内容与胶囊不一致时，点右侧按钮记录这一刻。", 329);
+  } else if (enabled) {
+    s.detail(p, "播放歌曲后，可以在这里手动标记歌词错位。", 329);
+  } else {
+    s.detail(p, "开启分析后，遇到单曲循环或歌词错位，可以在这里标记异常。", 329);
+  }
+  s.rule(p, 359);
+  s.header(p, "本地记录", 391);
+  u.label(p, b.str("diagSize"), 340, 377, 320, 28, 13, 0, p.dim, 1);
+  if (count > 0) {
+    u.chip(p, "diagClear", 0, "清空记录", 693, 375, 109, 32, false);
+    g.rect(p.c, 232, 420, 570, 78, 13, 0, p.ink, 0.046);
+    u.label(p, b.str("diagTitle"), 249, 428, 337, 28, 15, 1, p.ink, 1);
+    u.label(p, b.str("diagTime"), 249, 459, 337, 25, 12, 0, p.dim, 1);
+    if (index > 0) { u.chip(p, "diagPage", -1, "较新", 630, 442, 70, 32, false); }
+    if (index + 1 < count) { u.chip(p, "diagPage", 1, "较早", 711, 442, 70, 32, false); }
+    u.chip(p, "diagPreview", 0, "预览报告", 232, 517, 127, 34, false);
+    u.chip(p, "diagExport", 0, "仅导出", 372, 517, 115, 34, false);
+    u.chip(p, "diagIssues", 0, "导出并打开 GitHub Issues", 566, 517, 236, 34, true);
+  } else {
+    g.rect(p.c, 232, 420, 570, 93, 13, 0, p.ink, 0.046);
+    u.label(p, "出现异常后，可在这里预览、导出或清空报告。", 245, 450, 544, 33, 14, 8, p.dim, 1);
+  }
+  s.detail(p, "GitHub Issues 公开可见。导出后，请检查文件，再自行决定是否附上并提交。", 583);
+}
+
 export fn about(p: u.Ui): void {
   const tab = b.get("subPage");
   s.header(p, "应用", 94);
-  u.chip(p, "subPage", 0, "关于", 415, 76, 105, 32, tab == 0);
-  u.chip(p, "subPage", 2, "启动与联动", 530, 76, 135, 32, tab == 2);
-  u.chip(p, "subPage", 1, "检查更新", 675, 76, 127, 32, tab == 1);
+  u.chip(p, "subPage", 0, "关于", 330, 76, 86, 32, tab == 0);
+  u.chip(p, "subPage", 2, "启动与联动", 426, 76, 127, 32, tab == 2);
+  u.chip(p, "subPage", 1, "检查更新", 563, 76, 114, 32, tab == 1);
+  u.chip(p, "subPage", 3, "异常诊断", 687, 76, 115, 32, tab == 3);
   switch (tab) {
     case 1: { updates(p); return; }
     case 2: { startup(p); return; }
+    case 3: { diagnostics(p); return; }
   }
   u.label(p, "XMediaBar", 232, 121, 373, 55, 34, 5, p.ink, 1);
   u.chip(p, "projectHome", 0, "项目主页", 662, 133, 140, 34, false);
@@ -405,7 +454,7 @@ export fn about(p: u.Ui): void {
   s.detail(p, "XMediaBar 由 polaurs 独立实现，采用 MITNC-1.0。使用限制详见 LICENSE.txt。", 368);
   s.rule(p, 396);
   s.header(p, "数据与连接", 425);
-  s.detail(p, "偏好、歌词校准与本地喜欢保存在本机。默认关闭在线歌词，无遥测。", 458);
+  s.detail(p, "偏好、歌词校准与本地喜欢保存在本机。在线歌词与本地遥测分析默认关闭。", 458);
   s.detail(p, "本程序控制已有播放器，不提供音频。桌面适配与连接选项可在媒体源中管理。", 488);
   s.detail(p, "静音演示可预览界面与操作，不会改动本机播放器的状态。", 518);
   if (b.flag("demo")) { u.chip(p, "live", 0, "退出静音演示", 232, 554, 141, 36, true); }

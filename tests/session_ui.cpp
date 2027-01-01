@@ -251,9 +251,36 @@ void publish_test_step(App& app) {
         }else if(t.stage==21 && app.position==11000 && app.text(L"line")==L"同平台测试"){
             if(mockRequests!=11){fail("time recovery caused another lookup");return;}
             std::puts("Own SMTC clock passed: repeated stamps, missing range, timed lines, pause, corrected duration and rewind.");
+            // Never set AutoRepeatMode on this publisher until this case is
+            // finished. A null mode is what the desktop client returned.
+            if(!write_atomic(fs::path(app.prefs.folders.at(0))/L"XMB Blank.lrc",utf8(
+                L"[length:00:05.00]\n[00:00.00]本地起点\n[00:03.20]本地对齐\n"))) {fail("blank file");return;}
+            app.prefs.set(L"sourceOrder",0);
+            t.stamp(0,0);t.publish(L"XMB Blank");advance();t.stage=31;
+        }else if(t.stage==31 && app.track.title==L"XMB Blank" && app.document() && app.track.duration==5000){
+            if(app.track.repeatKnown || !app.get(L"canAlign") || app.track.caps&Seek){fail("missing mode and position");return;}
+            app.activate(Panel,true);
+            auto& panel=app.views[Panel];panel.browseRow=1;panel.browseUntil=app.now+5500;panel.dirty=true;
+            advance();
+        }else if(t.stage==32 && t.click(app,L"alignLyrics",1)){
+            advance();
+        }else if(t.stage==33 && app.position==3200 && app.text(L"line")==L"本地对齐"){
+            if(t.position->load()!=-1 || app.track.playing || app.views[Panel].browseRow!=-1){fail("local-only alignment");return;}
+            s.PlaybackStatus(Status::Playing);advance();
+        }else if(t.stage==34 && app.position>=4550 && !app.track.estimatedLoops){
+            advance();
+        }else if(t.stage==35 && app.track.estimatedLoops==1 && app.text(L"line")==L"本地起点"){
+            advance();
+        }else if(t.stage==36 && app.track.estimatedLoops==2 && app.text(L"line")==L"本地起点"){
+            if(t.position->load()!=-1 || mockRequests!=11 || app.track.repeat || (app.track.caps&(Repeat|Seek))){
+                fail("estimated loop changed the player");return;
+            }
+            std::puts("CloudMusic empty SMTC passed: no repeat mode, local lyric alignment, two inferred loops, no seek or refetch.");
+            s.PlaybackStatus(Status::Paused);advance();
+        }else if(t.stage==37 && !app.track.playing){
             app.prefs.set(L"sourceOrder",4);
             s.AutoRepeatMode(wm::MediaPlaybackAutoRepeatMode::Track);
-            t.stamp(0,0);t.publish(L"XMB Loop");advance();
+            t.stamp(0,0);t.publish(L"XMB Loop");advance();t.stage=22;
         }else if(t.stage==22 && app.track.title==L"XMB Loop" && app.lyrics && app.get(L"duration")){
             if(app.get(L"duration")!=6000 || app.text(L"total")!=L"0:06" ||
                app.text(L"capability").find(L"参考时长 0:06")==wstring::npos ||

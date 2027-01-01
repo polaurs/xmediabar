@@ -115,6 +115,15 @@ struct Track {
     int repeat = 0, caps = 0, desktopCaps = 0;
     shared_ptr<const Picture> picture;
     DurationSource durationSource = DurationSource::Player;
+    // SMTC may omit AutoRepeatMode altogether. An unavailable mode is
+    // different from a player explicitly reporting "repeat off".
+    bool repeatKnown=false, localClock=false;
+    uint32_t estimatedLoops=0;
+    bool can_align() const { return localClock && !(caps&Seek) && !title.empty(); }
+    bool infer_loop() const {
+        return localClock && !repeatKnown && !repeat && !(caps&Repeat) &&
+            duration>0 && durationSource!=DurationSource::SeekLimit;
+    }
     int reported_duration() const {
         return durationSource==DurationSource::Player || durationSource==DurationSource::Desktop?duration:0;
     }
@@ -126,13 +135,19 @@ struct Track {
         const double current=projected(now);
         // A repeat-one session may not publish a new timeline when it wraps.
         // Keep the overshoot, including when a sleeping UI misses several loops.
-        if (playing && sampled && repeat==1 && duration>0 && current>=duration)
+        if (playing && sampled && (repeat==1 || (estimatedLoops && infer_loop())) && duration>0 && current>=duration)
             return int(std::fmod(current,double(duration)));
         return int(clamp(current, 0., duration ? double(duration) : double(INT_MAX)));
     }
     wstring identity() const {
         return title.empty() ? wstring{} : hex_id(lower(trim(artist)) + L"\n" + lower(trim(title)) + L"\n" + lower(trim(album)));
     }
+};
+struct TimelineSample {
+    int raw=-1, duration=0;
+    int64_t age=-1, stamp=0;
+    int seekLimit=0;
+    bool republished=false;
 };
 struct MediaState {
     Track track;
@@ -142,8 +157,9 @@ struct MediaState {
     uint64_t revision = 0;
     int sessionCount = 0;
     HRESULT error = S_OK;
+    TimelineSample diagnosticSample;
 };
-enum class Control { Toggle, Previous, Next, Seek, Repeat, Shuffle, Favorite, Refresh };
+enum class Control { Toggle, Previous, Next, Seek, Repeat, Shuffle, Favorite, Refresh, AlignLyrics };
 struct Request {
     Control control;
     int value = 0;
@@ -152,6 +168,7 @@ struct Request {
 struct Options {
     bool allowOther = false, desktop = true, beefweb = false, lx = false;
     wstring pinned;
+    bool diagnostics=false;
 };
 struct Provider {
     wstring name;
@@ -165,24 +182,20 @@ void normalize_metadata(Track& track,wstring_view subtitle={},wstring_view album
 int select_source(vector<Source> const& items, wstring_view current, wstring_view last, Options const& options);
 int timeline_position(int raw, int length, int64_t age, double rate, bool playing);
 
-struct TimelineSample {
-    int raw=-1, duration=0;
-    int64_t age=-1, stamp=0;
-    int seekLimit=0;
-    bool republished=false;
-};
 // One per bound player. The previous published track is the monotonic clock
 // anchor. Keep the publisher's raw positions separately from extrapolated time.
 struct PlaybackClock {
     int raw=-1, desktopRaw=-1, seekTarget=-1;
+    int endOverrun=0;
     int64_t stamp=0;
-    Tick boundAt=0, desktopAt=0, seekUntil=0;
+    Tick boundAt=0, desktopAt=0, seekUntil=0, rawSince=0, desktopSince=0;
     int lastLimit=0;
     Tick limitSince=0;
     bool emptyRange=false;
     unsigned gaps=0;
     void apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now, int metadataMs=0);
     void seek(int ms, Tick now) { seekTarget=ms;seekUntil=now+2000; }
+    bool align(Track& track,int position,Tick now);
 };
 
 class MediaService {

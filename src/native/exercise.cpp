@@ -616,7 +616,16 @@ void App::exercise_step() {
             click(Settings,L"preferPlayer",-10000);break;
         case 293:require(preferred_source()==-1 && prefs.priority.tags==L"LQN" && lyric_order(lyric_setting())==L"LQN","restore saved order");
             demo_track(0);break;
-        case 294:
+        case 294:click(Settings,L"page",8);break;
+        case 295:click(Settings,L"subPage",3);break;
+        case 296:
+            require(page==8 && subPage==3 && !get(L"telemetry") && !diagnostics.enabled(),"diagnostics opt-in only");
+            set(L"telemetry",1);diagnostic_action(L"diagMark",0);
+            require(!get(L"telemetry") && !diagnostics.enabled() && reports.files.empty(),"demo does not collect");
+            set(L"searchOpen",1);searchText=L"遥测";break;
+        case 297:click(Settings,L"searchPick",41);break;
+        case 298:require(!searchOpen && page==8 && subPage==3,"find local diagnostics");break;
+        case 299:
             require(prefs.temporary && demo && quiet && !tray.hWnd && !hotkeys && !single,"external effects");
             if(run)std::printf("XMediaBar %d hidden UI steps passed (%d windows, 2 simulated displays, 100/150%% DPI)\n",frameNo,ViewCount);
             run=false;break;

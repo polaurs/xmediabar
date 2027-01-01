@@ -2,6 +2,7 @@
 #include "audio.hpp"
 #include "artwork.hpp"
 #include "lyrics.hpp"
+#include "diagnostics.hpp"
 #include "preferences.hpp"
 #include "player_link.hpp"
 #include "placement.hpp"
@@ -54,6 +55,16 @@ struct Surface {
 class App {
 public:
     Preferences prefs;
+    diag::Recorder diagnostics;
+    diag::Index reports;
+    int reportIndex=0;
+    Tick drawStart=0;
+    bool manualReport=false;
+    void configure_diagnostics();
+    void diagnostic_tick(Tick work);
+    void diagnostic_action(wstring_view key,int value);
+    void refresh_reports();
+    wstring diagnostic_text(wstring_view key) const;
     struct {
         int from=-1,to=-1;
         float offset=0;

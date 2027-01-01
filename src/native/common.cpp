@@ -279,15 +279,23 @@ int timeline_position(int raw, int length, int64_t age, double rate, bool playin
     return int(clamp<int64_t>(int64_t(raw)+elapsed,0,length>0 ? length : INT_MAX));
 }
 
+bool PlaybackClock::align(Track& track,int position,Tick now) {
+    if(!boundAt || !track.can_align() || position<0 || (track.duration && position>=track.duration))return false;
+    track.position=position;track.sampled=now;endOverrun=0;
+    return true;
+}
+
 void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now, int metadataMs) {
     const bool same=boundAt && !next.title.empty() && next.source==last.source && next.identity()==last.identity();
     if(!same){*this={};boundAt=now;}
     const bool anchored=same && last.sampled;
     // A late player correction can arrive just beyond the old catalog length.
     // Project first, then apply the best duration from this sample exactly once.
-    int expected=anchored?int(clamp(last.projected(now),0.,double(INT_MAX))):0;
+    int expected=anchored?int(clamp(last.projected(now)+endOverrun,0.,double(INT_MAX))):0;
+    endOverrun=0;
+    next.estimatedLoops=same?last.estimatedLoops:0;
     const bool fresh=desktop && desktop->sampled && desktop->sampled>=boundAt && desktop->sampled<=now &&
-        now-desktop->sampled<5500 && desktop->duration>0;
+        now-desktop->sampled<5500 && desktop->duration>0 && desktop->position>=0 && desktop->position<=desktop->duration;
     // MaxSeekTime can be a moving buffer limit. Only consider a stable
     // zero-based range from a known music app as a last-resort display hint.
     int limit=sample.seekLimit;
@@ -318,6 +326,24 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
     // Some publishers emit all-zero placeholders or drop EndTime during
     // playback. Neither a missing range nor a cached range grants seek.
     const bool updated=sample.stamp && sample.stamp!=stamp;
+    const bool cloud=next.source.starts_with(L"smtc/") && next.player.starts_with(L"网易云音乐");
+    if(cloud && same && !next.repeatKnown && !next.repeat && !(next.caps&Repeat) && last.repeatKnown) {
+        next.repeatKnown=true;next.repeat=last.repeat;
+    }
+    // CloudMusic can keep publishing a completely blank timeline (including a
+    // zero FILETIME), or hold a single sample for an entire play. Don't grant
+    // transport capabilities on the strength of a catalog duration.
+    if(!rawSince || sample.raw!=raw || (!last.playing && next.playing && !last.localClock))rawSince=now;
+    const bool frozen=anchored && sample.raw==raw && (last.localClock ||
+        (last.playing && next.playing && now>=rawSince+1800));
+    const bool blank=sample.raw<0 || (!sample.duration && !sample.raw);
+    // A desktop slider can continue to move even when SMTC still supplies
+    // a correct length but a frozen position. Require a compatible range.
+    if(fresh && (!desktopSince || desktop->position!=desktopRaw || !last.playing))desktopSince=now;
+    const bool desktopClock=fresh && (!sample.duration || std::abs(sample.duration-desktop->duration)<=1500) &&
+        (!next.playing || now<desktopSince+5000);
+    next.localClock=cloud && !desktopClock && (blank || frozen);
+    const bool inferLoop=next.infer_loop();
     const bool nearEnd=next.duration>0 && expected>=next.duration-min(1200,next.duration/5);
     const bool single=next.playing && next.repeat==1 && next.duration>0;
     // Empty ranges during a track are common. A fresh return to zero at the
@@ -326,7 +352,7 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
     const bool replay=anchored && next.playing && (
         (nearEnd && sample.republished && (sample.raw<=0 || sample.raw==raw)) ||
         (zero && nearEnd && !emptyRange && raw>0) ||
-        (zero && !single && next.duration && expected>=next.duration) ||
+        (zero && !single && next.duration && expected>=next.duration && !(inferLoop && emptyRange && !raw)) ||
         (zero && !next.duration && raw>0 && (next.repeat==1 || sample.republished)));
     if(sample.raw>=0)emptyRange=!sample.duration && !sample.raw;
     const bool valid=sample.raw>=0 && (sample.duration || sample.raw>0 || replay) &&
@@ -335,7 +361,8 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
     const bool seeked=valid && seekTarget>=0 && now<=seekUntil &&
         (updated || sample.raw!=raw) && std::abs(sample.raw-seekTarget)<1000;
     if(seeked || now>seekUntil)seekTarget=-1;
-    if(single)expected%=next.duration;
+    if(single || (anchored && last.playing && !next.playing && next.repeat==1 && next.duration))
+        expected%=next.duration;
     int position=expected;
     bool measured=false;
     if(replay && (sample.raw!=0 || !sample.duration || sample.age>2000)) {
@@ -347,13 +374,14 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
         position=timeline_position(sample.raw,single?0:next.duration,sample.age,next.rate,next.playing);
         if(single)position%=next.duration;
         measured=true;
-    } else if(!sample.duration && fresh && desktop->sampled>desktopAt && desktop->position!=desktopRaw) {
+    } else if((!sample.duration || (cloud && frozen)) && desktopClock &&
+              desktop->sampled>desktopAt && desktop->position!=desktopRaw) {
         position=desktop->position;
         if(next.playing && (!anchored || last.playing))
             position=timeline_position(position,single?0:next.duration,now-desktop->sampled,next.rate,true);
         if(single)position%=next.duration;
         measured=true;
-    } else if(!anchored && sample.raw==0 && !sample.duration) {
+    } else if(!anchored && ((sample.raw==0 && !sample.duration) || (cloud && sample.raw<0 && next.playing))) {
         // An explicit zero can start a local clock, but the timestamp of an
         // empty range may be stale. Never extrapolate from that UTC stamp.
         raw=0;
@@ -366,6 +394,15 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
     // events and freeze it at the pause edge, excluding time spent paused.
     if(anchored && last.playing && next.playing && !seeked && !replay && std::abs(position-expected)<200)
         position=expected;
+    if(inferLoop && anchored && !measured && !seeked && !replay && position>=next.duration) {
+        // Wait for a real track change at the boundary. Preserve the excess
+        // across polls (and pause) so no polling delay accumulates per loop.
+        int excess=position-next.duration;
+        if(last.playing && (next.estimatedLoops || (next.playing && excess>=min(1200,next.duration/5)))) {
+            next.estimatedLoops+=uint32_t(position/next.duration);
+            position%=next.duration;
+        } else endOverrun=excess;
+    }
     next.position=next.duration?min(position,next.duration):position;
     next.sampled=(anchored || measured)?now:0;
 }

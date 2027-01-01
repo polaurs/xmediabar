@@ -214,6 +214,7 @@ void App::context(int origin,POINT pt) {
     add(L"切换媒体源…",L"settings",1);
     add(L"找不到歌名？查看连接指引…",L"guide");
     add(L"选择本地歌词…",L"file",0,false,!identity.empty());
+    if(diagnostics.enabled() && !identity.empty())add(L"标记歌词错位",L"diagMark");
     add(L"听歌识曲 · 打开 Shazam 网页…",L"identify");
     add(L"音量合成器…",L"settings",3);
     add(L"恢复窗口位置",L"resetPosition");

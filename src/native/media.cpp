@@ -46,7 +46,7 @@ static void transport_state(Session const& s, Track& t) {
         double speed=rate.Value();
         if (std::isfinite(speed) && speed>0 && speed<=16) t.rate=speed;
     }
-    if (auto mode=playback.AutoRepeatMode()) t.repeat=int(mode.Value());
+    if (auto mode=playback.AutoRepeatMode()) { t.repeat=int(mode.Value());t.repeatKnown=true; }
     if (auto shuffle=playback.IsShuffleActive()) t.shuffle=shuffle.Value();
     auto ctrl=playback.Controls();
     if (!ctrl) return;
@@ -175,6 +175,7 @@ struct MediaService::Worker {
         currentChanged=manager.CurrentSessionChanged(winrt::auto_revoke,[w=wake](auto const&,auto const&) { w->signal(1); });
     }
     void update(Options const& config, uint32_t flags) {
+        state.diagnosticSample={};
         vector<Source> items;
         vector<Session> controls;
         vector<const Track*> external;
@@ -308,6 +309,7 @@ struct MediaService::Worker {
         try { sample=read_timeline(s); } catch (...) {}
         if(next.player!=L"网易云音乐" && !qq_smtc(next.source,next.app))sample.seekLimit=0;
         sample.republished=!changed && (flags&8) && !next.title.empty();
+        if(config.diagnostics)state.diagnosticSample=sample;
         // Advertise only the current native range to the desktop observer.
         // Otherwise a retained duration could prevent a new clock read.
         next.duration=sample.duration;
@@ -320,7 +322,7 @@ struct MediaService::Worker {
                 next.desktopCaps=r->desktopCaps & ~next.caps;
                 if(next.desktopCaps&Favorite)next.favorite=r->favorite;
                 if(next.desktopCaps&Shuffle)next.shuffle=r->shuffle;
-                if(next.desktopCaps&Repeat)next.repeat=r->repeat;
+                if(next.desktopCaps&Repeat){next.repeat=r->repeat;next.repeatKnown=true;}
                 observed=&*r;
             }
         } else desktop.observe({});
@@ -333,6 +335,11 @@ struct MediaService::Worker {
         if (r.target.empty() || r.target!=state.track.source ||
             (!r.identity.empty() && r.identity!=state.track.identity())) {
             notify(L"媒体源或歌曲已更换，操作已取消");
+            return;
+        }
+        if(r.control==Control::AlignLyrics) {
+            // This only moves our estimated lyric clock. Never forward it to a player.
+            notify(clock.align(state.track,r.value,ticks())?L"已按这句对齐歌词，播放器进度未变":L"播放器进度已更新，请重试");
             return;
         }
         int capability=1<<int(r.control);

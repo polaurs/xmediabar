@@ -49,6 +49,7 @@ const entries: Array<Entry> = [
   { title: "播放器默认歌词偏移", detail: "设置各播放器的歌词校准，单曲可独立设置或恢复跟随", words: "统一 延迟 时间轴 提前 慢 进度 跳转 同步 毫秒 默认值", page: 2, tab: 6 },
   { title: "歌词联动", detail: "让专注背景随歌词关键词变化", words: "原文 译文 关键词 效果 雨 雪 海浪 流星 萤火 心跳 咖啡 花瓣", page: 4, tab: 2 },
   { title: "优先同平台歌词", detail: "网易云和 QQ 音乐播放时优先查对应的已启用来源", words: "播放器 跟随 同平台 来源优先级 标签 顺序", page: 2, tab: 1 },
+  { title: "异常诊断与遥测分析", detail: "记录歌词错位、性能异常，预览或手动导出报告", words: "单曲循环 时间轴 卡顿 内存 CPU 隐私 上传 反馈 日志 哈希 hash 遥测 GitHub Issues", page: 8, tab: 3 },
 ];
 
 fn matches(e: Entry): boolean { return b.matches(e.title, e.detail, e.words); }

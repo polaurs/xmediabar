@@ -123,9 +123,16 @@ export fn cylinder(p: u.Ui, x: f32, y: f32, w: f32, h: f32, main: f32, focus: bo
   g.popClip(p.c);
   if (browsing) {
     const bottom = y + height + 5;
-    const left = x + w * 0.5 - 102;
-    u.label(p, "预览", left, bottom, 34, 28, 12, 0, p.ink, 0.65);
-    u.label(p, b.text("cueTime", preview), left + 35, bottom, 62, 28, 13, 1, p.ink, 0.93);
-    u.chip(p, "follow", 0, "回到当前句", left + 101, bottom, 102, 28, true);
+    if (b.flag("canAlign")) {
+      const left = x + w * 0.5 - 127;
+      u.label(p, b.text("cueTime", preview), left, bottom, 57, 28, 13, 1, p.ink, 0.93);
+      u.chip(p, "alignLyrics", preview, "按这句对齐", left + 60, bottom, 101, 28, true);
+      u.chip(p, "follow", 0, "回到当前句", left + 168, bottom, 86, 28, false);
+    } else {
+      const left = x + w * 0.5 - 102;
+      u.label(p, "预览", left, bottom, 34, 28, 12, 0, p.ink, 0.65);
+      u.label(p, b.text("cueTime", preview), left + 35, bottom, 62, 28, 13, 1, p.ink, 0.93);
+      u.chip(p, "follow", 0, "回到当前句", left + 101, bottom, 102, 28, true);
+    }
   }
 }

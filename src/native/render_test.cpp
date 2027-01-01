@@ -111,6 +111,25 @@ void App::render_setup() {
     }
     tagDrag={};
     capsulePress={};
+    if(frame>=73 && frame<=75){
+        // Deterministic in-memory fixtures, never access the real diagnostic folder.
+        demo=true;demo_track(0);demo=false;
+        if(frame<75){
+            page=8;subPage=3;
+            reports={};
+            if(frame==74){
+                prefs.set(L"theme",2);prefs.set(L"telemetry",1);
+                reports.files={{134432000000000000ull,diag::Fault::LyricMismatch},
+                    {134431999000000000ull,diag::Fault::SlowFrame}};
+                reports.bytes=2734;
+            }
+            show(Settings,836,636,frame==73?1.f:1.5f);
+        } else {
+            track.caps&=~Seek;track.localClock=true;track.durationSource=DurationSource::Metadata;
+            auto& panel=views[Panel];panel.browseRow=4;panel.browseUntil=now+5500;
+            show(Panel,420,554);
+        }
+    }
     if(frame>=70 && frame<=72) {
         // No real player or text service. Render the same anchor on both
         // sides of a wrap, with the last frame dedicated to source details.
@@ -234,6 +253,10 @@ bool App::capture(int index,void const* pixels,int w,int h) {
     if(index==Settings && frameNo==40 && !has(L"fontPick"))return false;
     if(index==Settings && frameNo==42 && !has(L"photoRemove"))return false;
     if(index==Settings && frameNo==46 && !has(L"watchPlayer"))return false;
+    if(index==Settings && frameNo==73 && (!has(L"telemetry") || has(L"diagMark") || has(L"diagIssues")))return false;
+    if(index==Settings && frameNo==74 && (!has(L"telemetry") || !has(L"diagMark") || !has(L"diagClear") ||
+        !has(L"diagPreview") || !has(L"diagExport") || !has(L"diagIssues") || !has(L"diagPage")))return false;
+    if(index==Panel && frameNo==75 && (!has(L"alignLyrics") || !has(L"follow") || has(L"seek")))return false;
     if(index==Settings && frameNo==63 && (text(L"player")!=L"网易云音乐" || text(L"lyricsSource")!=L"QQ 音乐" ||
        !text(L"matchedFile").ends_with(L"本地 → QQ 音乐 → 网易云音乐 → LRCLIB")))return false;
     if(index==Settings && frameNo==64 && (text(L"player")!=L"QQ 音乐" || text(L"lyricsSource")!=L"网易云音乐 · 缓存" ||

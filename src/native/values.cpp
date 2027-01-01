@@ -60,6 +60,8 @@ int App::get(wstring_view key,int i) const {
     if(key==L"mixPage")return mixPage;
     if(key==L"devicePage")return devicePage;
     if(key==L"demo")return demo;
+    if(key==L"diagCount")return int(reports.files.size());
+    if(key==L"diagIndex")return reportIndex;
     if(key==L"sleeping")return sleeping;
     if(key==L"startup")return startupMode==link::direct;
     if(key==L"watchPlayer")return startupMode;
@@ -108,6 +110,7 @@ int App::get(wstring_view key,int i) const {
     if(key==L"heart")return (track.caps&Favorite)?track.favorite:song.heart;
     if(key==L"bookmark")return song.heart;
     if(key==L"positionMs")return position;
+    if(key==L"canAlign")return !demo && !spwMatch && track.can_align();
     if(key==L"duration")return track.duration;
     if(key==L"hasTrack")return !identity.empty();
     if(key==L"selected")return !track.source.empty();
@@ -191,6 +194,7 @@ float App::scalar(wstring_view key,int i) const {
     return 0;
 }
 wstring App::text(wstring_view key,int i) const {
+    if(key.starts_with(L"diag"))return diagnostic_text(key);
     if(key==L"textFamily")return prefs.textFamily;
     if(key==L"action")return active.key;
     if(key==L"searchText")return searchText;
@@ -220,7 +224,7 @@ wstring App::text(wstring_view key,int i) const {
         if(track.source.empty())return prefs.pinned.empty()?L"自动跟随音乐播放器。也可以从上方列表手动选择并固定。":L"固定的来源未连接。点击「自动跟随」可以切换到正在播放的音乐。";
         wstring s=track.player+L"  ·  ";
         s+=(track.caps&Toggle)?L"可播放暂停":L"无播放控制";
-        s+=(track.caps&Seek) && track.duration>0?L"  ·  可跳转":L"  ·  进度只读";
+        s+=get(L"canAlign")?L"  ·  本地估时":(track.caps&Seek) && track.duration>0?L"  ·  可跳转":L"  ·  进度只读";
         if(track.player==L"Spotify" && spotifyState.linked)
             s+=spotify_ready()?L"  ·  Spotify 红心":L"  ·  请检查 Spotify 绑定";
         else s+=(track.caps&Favorite)?L"  ·  播放器红心":L"  ·  本地喜欢";

@@ -38,7 +38,7 @@ int App::boot() {
         }
         else if(arg==L"--background")background=true;
         else if(arg==L"--render-test" || arg==L"--render-all") {
-            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:72;
+            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:75;
         } else if(arg==L"--probe") {probeOnly=true;quiet=true;}
         else if(arg==L"--exercise") {demo=true;quiet=true;exercise=true;}
         else if(arg==L"--stress") {demo=true;quiet=true;stress=true;}
@@ -91,6 +91,7 @@ bool App::start() {
     }
     if(!quiet) {read_theme();tray_icon(true);register_keys();}
     if(persist)spotify.start(prefs.root);
+    configure_diagnostics();
 #ifdef XMB_TEST_PUBLISHER
     publish_test_start(*this);
     return true;
@@ -115,6 +116,7 @@ bool App::start() {
 }
 
 void App::finish() {
+    diagnostics.stop();
 #ifdef XMB_TEST_PUBLISHER
     publish_test_end();
 #endif
@@ -141,6 +143,10 @@ void App::finish() {
 }
 
 wstring App::target(wstring_view key,int value) const {
+    if(key==L"diagMark")return track.source+L"/"+identity+L"/"+std::to_wstring(documentSerial);
+    if(key==L"diagExport" || key==L"diagIssues" || key==L"diagPreview")
+        return reportIndex>=0 && reportIndex<int(reports.files.size())?
+            L"report/"+std::to_wstring(reports.files[reportIndex].id):L"report/none";
     if(key==L"sourceTag" || key==L"sourceMove")
         return page==2 && subPage==1 && !searchOpen?L"priority/"+prefs.priority.tags:L"priority/closed";
     if(key==L"searchPick")return L"query/"+searchText;
@@ -165,7 +171,8 @@ wstring App::target(wstring_view key,int value) const {
     if(key==L"updateFile" || key==L"updateInstall" || key==L"updateDownload")
         return L"release/"+std::to_wstring(updateInfo.revision);
     if(key==L"spotifyBind")return identity+L"/"+std::to_wstring(spotifyState.revision);
-    if(key==L"browse" || key==L"lyricPad" || key==L"jump" || key==L"follow")return track.source+L"/"+identity+L"/"+std::to_wstring(documentSerial);
+    if(key==L"browse" || key==L"lyricPad" || key==L"jump" || key==L"follow" || key==L"alignLyrics")
+        return track.source+L"/"+identity+L"/"+std::to_wstring(documentSerial);
     if(key==L"heart" || (key==L"barPress" && value==5))return track.source+L"/"+identity+(spotify_ready()?L"/spotify":
         (track.caps&Favorite)?L"/player":L"/local");
     if(key==L"openPlayer" || (key==L"barPress" && value==2) || key==L"seek" || key==L"seekPercent" || key==L"file" || key==L"resetFile" || key==L"offset" ||
@@ -298,6 +305,11 @@ void App::activate(int index,bool visible) {
 
 void App::present(int i,bool ok) {
     if(i<0 || i>=ViewCount)return;
+    if(drawStart && diagnostics.enabled()){
+        const auto elapsed=ticks()-drawStart;
+        if(!ok || elapsed>=120)diagnostics.report(ok?diag::Fault::SlowFrame:diag::Fault::DrawFailed,elapsed,i);
+        drawStart=0;
+    }
     auto& v=views[i];
     if(!ok) {
         if(quiet) {exitCode=25+i;run=false;}
@@ -324,6 +336,9 @@ bool App::step(int delay) {
         TranslateMessage(&m);DispatchMessageW(&m);
     }
     Tick current=ticks();
+    // DispatchMessage may be in a user-controlled native menu or dialog.
+    // Count only actual update work, excluding waits and the message pump.
+    const Tick work=diagnostics.enabled() && !sleeping?current:0;
     float seconds=lastFrame?min(0.2f,float(current-lastFrame)*0.001f):0;
     now=current;lastFrame=current;++frameNo;
     if(previewEnd && now>previewEnd)return false;
@@ -410,6 +425,7 @@ bool App::step(int delay) {
     publish_test_step(*this);
 #endif
     if(prefs.dirty && now>=prefs.dirty && !prefs.save())toast(L"未能保存设置，请检查本地目录");
+    if(diagnostics.enabled() && !sleeping)diagnostic_tick(work?ticks()-work:0);
     return run;
 }
 } // namespace mb
