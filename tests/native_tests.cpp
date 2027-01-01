@@ -657,6 +657,11 @@ static bool settings_tests(fs::path const& dir){
     CHECK(write_atomic(first.root/L"settings.json",R"({"folder":"C:\\Legacy"})"));
     Preferences legacy;legacy.root=first.root;legacy.load();
     CHECK(!legacy.get(L"telemetry") && !legacy.options().diagnostics);
+    CHECK(!legacy.get(L"updateAuto") && !legacy.get(L"updateDay"));
+    CHECK(legacy.set(L"updateAuto",1) && legacy.save());
+    Preferences autoCheck;autoCheck.root=legacy.root;autoCheck.load();
+    CHECK(autoCheck.get(L"updateAuto")==1 && !autoCheck.get(L"telemetry"));
+    CHECK(legacy.set(L"updateAuto",0) && legacy.save());
     CHECK(legacy.set(L"telemetry",1) && legacy.save());
     Preferences opted;opted.root=legacy.root;opted.load();
     CHECK(opted.get(L"telemetry")==1 && opted.options().diagnostics);
@@ -668,9 +673,9 @@ static bool settings_tests(fs::path const& dir){
     legacy.folders.clear();legacy.load();
     CHECK(legacy.folders.size()==2 && legacy.folders[0]==L"C:\\Legacy" && legacy.folders[1]==L"C:\\Fresh");
     for(auto bad:{"2","-1","1.1","true","\"1\"","null"}){
-        CHECK(write_atomic(first.root/L"settings.json",string("{\"options\":{\"telemetry\":")+bad+"}}"));
+        CHECK(write_atomic(first.root/L"settings.json",string("{\"options\":{\"telemetry\":")+bad+",\"updateAuto\":"+bad+"}}"));
         Preferences off;off.root=first.root;off.load();
-        CHECK(!off.get(L"telemetry") && !off.options().diagnostics);
+        CHECK(!off.get(L"telemetry") && !off.options().diagnostics && !off.get(L"updateAuto"));
     }
     CHECK(write_atomic(first.root/L"settings.json","{malformed"));
     Preferences third;third.root=first.root;third.load();

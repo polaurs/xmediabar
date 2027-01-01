@@ -111,6 +111,28 @@ void App::render_setup() {
     }
     tagDrag={};
     capsulePress={};
+    if(frame>=76 && frame<=79) {
+        // Render the production controls with deterministic state. In quiet
+        // mode all update actions, including the browser, remain disabled.
+        demo=false;page=8;subPage=1;updateInfo={};
+        prefs.set(L"updateAuto",0);
+        if(frame==77 || frame==78) {
+            auto& r=updateInfo.release;
+            r.version=L"0.1.14-beta";r.newer=true;
+            r.msi={L"XMediaBar-0.1.14-beta-win-x64.msi",wstring(64,L'0'),1138688};
+            r.zip={L"XMediaBar-0.1.14-beta-win-x64.zip",wstring(64,L'0'),1113046};
+            updateInfo.remote=true;
+            updateInfo.message=L"发现新版本 0.1.14-beta  ·  请选择要下载的文件";
+            if(frame==78) {
+                prefs.set(L"theme",2);
+                updateInfo.file=r.msi.name;
+                updateInfo.message=L"安装包摘要相符，未确认同一受信任签名。仅可查看文件";
+            }
+        } else if(frame==79) {
+            updateInfo.working=true;updateInfo.message=L"正在检查更新…";
+        }
+        show(Settings,836,636,frame==77 || frame==78?1.5f:1.f);
+    }
     if(frame>=73 && frame<=75){
         // Deterministic in-memory fixtures, never access the real diagnostic folder.
         demo=true;demo_track(0);demo=false;
@@ -257,6 +279,13 @@ bool App::capture(int index,void const* pixels,int w,int h) {
     if(index==Settings && frameNo==74 && (!has(L"telemetry") || !has(L"diagMark") || !has(L"diagClear") ||
         !has(L"diagPreview") || !has(L"diagExport") || !has(L"diagIssues") || !has(L"diagPage")))return false;
     if(index==Panel && frameNo==75 && (!has(L"alignLyrics") || !has(L"follow") || has(L"seek")))return false;
+    if(index==Settings && frameNo>=76 && frameNo<=79) {
+        auto online=!release_host().empty();
+        if(has(L"updateAuto")!=online || has(L"updatePage")!=github_releases() ||
+           has(L"updateCheck")!=(online && frameNo!=79) || has(L"updateLocal")!=(frameNo!=79) ||
+           has(L"updateZip")!=(online && frameNo==77) || has(L"updateDownload")!=(online && frameNo==77) ||
+           has(L"updateFile")!=(frameNo==78) || has(L"updateCancel")!=(frameNo==79) || has(L"updateInstall"))return false;
+    }
     if(index==Settings && frameNo==63 && (text(L"player")!=L"网易云音乐" || text(L"lyricsSource")!=L"QQ 音乐" ||
        !text(L"matchedFile").ends_with(L"本地 → QQ 音乐 → 网易云音乐 → LRCLIB")))return false;
     if(index==Settings && frameNo==64 && (text(L"player")!=L"QQ 音乐" || text(L"lyricsSource")!=L"网易云音乐 · 缓存" ||

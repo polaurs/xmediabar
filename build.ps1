@@ -5,7 +5,7 @@ param(
     [string]$Action = 'build',
     [string]$Compiler = 'xtsc',
     [string]$Toolchain,
-    [string]$UpdateBase='',
+    [string]$UpdateBase='github',
     [switch]$Rebuild,
     [switch]$WholeProgram
 )
@@ -139,7 +139,11 @@ try {
         Invoke-XmbTool $tc.Cl ($flags + @('/Fo:build/desktop_protocols.obj','tests/desktop_protocols.cpp','/Fe:build/desktop_protocols.exe') + $desktopObjects + @('/link') + $libraries)
         Invoke-XmbTool './build/desktop_protocols.exe' @()
         ./tests/config.ps1
-        Invoke-XmbTool $tc.Cl ($flags + @('/Fo:build/releases.obj','tests/releases.cpp','build/obj/common.obj','build/obj/release.obj','/Fe:build/releases.exe','/link') + $libraries)
+        # Keep OAuth symbols for the app while supplying only a closed, in-memory
+        # update feed. This exercises both the worker and the real settings hooks.
+        $releaseObjects=@($objects | Where-Object { $_ -ne 'build/obj/http.obj' })
+        Invoke-XmbTool $tc.Cl ($flags + @('/DXMB_TEST_PUBLISHER','/c','/Fo:build/release_http.obj','src/native/http.cpp'))
+        Invoke-XmbTool $tc.Cl ($flags + @('/Fo:build/releases.obj','tests/releases.cpp','build/release_http.obj','/Fe:build/releases.exe') + $releaseObjects + @('/link') + $libraries)
         Invoke-XmbTool './build/releases.exe' @()
         Invoke-XmbTool $console @('--smoke')
         Invoke-XmbTool $console @('--exercise')

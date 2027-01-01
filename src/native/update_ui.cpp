@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "github.hpp"
 #include <shlobj.h>
 #include <ctime>
 
@@ -8,7 +9,8 @@ void App::update_tick() {
         auto state=updates.read();
         if(updateInfo.revision!=state.revision) {
             updateInfo=std::move(state);
-            if(updateInfo.downloadable() && !views[Settings].visible && !full)toast(L"发现新版 XMediaBar，可在设置查看");
+            if(updateInfo.downloadable() && !views[Settings].visible && !full)
+                toast(L"发现 XMediaBar "+updateInfo.release.version+L"，可在设置查看");
             invalidate();
         }
     }
@@ -25,9 +27,17 @@ void App::update_tick() {
 void App::update_action(wstring_view key) {
     if(quiet || previewEnd || inDialog)return;
     if(key==L"updateCancel"){updates.cancel();return;}
+    auto owner=views[Settings].window;
+    if(key==L"updatePage" && github_releases() && persist && !demo) {
+        wstring url=github::page;
+        if(updateInfo.remote && parse_release_version(updateInfo.release.version))
+            url+=L"/tag/v"+updateInfo.release.version;
+        if(INT_PTR(ShellExecuteW(owner,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
+            toast(L"无法打开 GitHub 发布页");
+        return;
+    }
     if(updateInfo.working)return;
     if(key==L"updateLocal"){dialog(key);return;}
-    auto owner=views[Settings].window;
     if(key==L"updateFile" && !updateInfo.file.empty()) {
         auto id=ILCreateFromPathW(updateInfo.file.c_str());
         if(!id || FAILED(SHOpenFolderAndSelectItems(id,0,nullptr,0)))toast(L"文件已移动或无法定位");
@@ -47,9 +57,12 @@ void App::update_action(wstring_view key) {
         return;
     }
     if(release_host().empty())return;
-    if(key==L"updateCheck")updates.start(UpdateAction::Check);
-    if(key==L"updateDownload" && updateInfo.downloadable() && !prefs.root.empty())
-        updates.start(UpdateAction::Download,prefs.root/L"updates");
+    if(key==L"updateCheck") {
+        if(updates.start(UpdateAction::Check) && prefs.get(L"updateAuto"))
+            prefs.set(L"updateDay",int(std::time(nullptr)/86400));
+    }
+    if((key==L"updateDownload" || key==L"updateZip") && updateInfo.downloadable() && !prefs.root.empty())
+        updates.start(key==L"updateZip"?UpdateAction::DownloadZip:UpdateAction::Download,prefs.root/L"updates");
     updateInfo=updates.read();invalidate();
 }
 } // namespace mb

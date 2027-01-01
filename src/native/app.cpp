@@ -38,7 +38,7 @@ int App::boot() {
         }
         else if(arg==L"--background")background=true;
         else if(arg==L"--render-test" || arg==L"--render-all") {
-            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:75;
+            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:79;
         } else if(arg==L"--probe") {probeOnly=true;quiet=true;}
         else if(arg==L"--exercise") {demo=true;quiet=true;exercise=true;}
         else if(arg==L"--stress") {demo=true;quiet=true;stress=true;}
@@ -168,7 +168,8 @@ wstring App::target(wstring_view key,int value) const {
         return track.source+L"/"+identity+L"/"+std::to_wstring(prefs.get(L"sourceOrder"));
     if(key==L"applyMatch")return catalog && value>=0 && value<int(catalog->choices.size())?
         identity+L"/"+catalog->choices[value].key:L"no/choice";
-    if(key==L"updateFile" || key==L"updateInstall" || key==L"updateDownload")
+    if(key==L"updateFile" || key==L"updateInstall" || key==L"updateDownload" || key==L"updateZip" ||
+       key==L"updatePage" || key==L"updateCancel")
         return L"release/"+std::to_wstring(updateInfo.revision);
     if(key==L"spotifyBind")return identity+L"/"+std::to_wstring(spotifyState.revision);
     if(key==L"browse" || key==L"lyricPad" || key==L"jump" || key==L"follow" || key==L"alignLyrics")

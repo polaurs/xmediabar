@@ -204,7 +204,7 @@ void Preferences::load() {
         if(!json)return;
         if(auto options=object(json,L"options")) for(auto const& [key,item]:defaults) {
             double v=number(options,key.c_str(),item.initial);
-            if(key==L"telemetry") {
+            if(key==L"telemetry" || key==L"updateAuto") {
                 auto consent=options.GetNamedValue(key,nullptr);
                 v=consent && consent.ValueType()==js::JsonValueType::Number && consent.GetNumber()==1?1:0;
             }
@@ -276,7 +276,7 @@ void Preferences::load() {
             p.heart=number(rec,L"heart")!=0;
             if(!p.empty())tracks[id]=std::move(p);
         }
-    } catch(...) { set(L"telemetry",0); } // Never infer consent from a partially loaded file.
+    } catch(...) { set(L"telemetry",0);set(L"updateAuto",0); } // Never infer consent from a partially loaded file.
     dirty=0;
 }
 bool Preferences::save() {

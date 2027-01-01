@@ -1,4 +1,5 @@
 #include "http.hpp"
+#include "github.hpp"
 #include "xmb_build.h"
 #include <winhttp.h>
 
@@ -13,7 +14,7 @@ struct Handle {
 };
 }
 static Response perform(Endpoint dest,wstring const& path,std::optional<string> payload,size_t limit,
-                        const std::atomic<bool>* cancelled,PCWSTR method,wstring_view access={}) {
+                        const std::atomic<bool>* cancelled,PCWSTR method,wstring_view access={},bool cdn=false) {
     if (path.empty() || path[0]!=L'/' || path.size()>4096 || path.find_first_of(L"\r\n")!=wstring::npos ||
         (payload && payload->size()>8192) || limit>16*1024*1024) return {};
     const bool local=dest==Endpoint::Beefweb || dest==Endpoint::Lx;
@@ -30,11 +31,19 @@ static Response perform(Endpoint dest,wstring const& path,std::optional<string> 
         if(!payload || path!=L"/cgi-bin/musicu.fcg")return {};
         host=L"u.y.qq.com";
     }
+    const bool githubUpdate=dest==Endpoint::Update && XMB_GITHUB_RELEASES;
+    bool asset=false;
     if(dest==Endpoint::Update) {
-        if(!XMB_RELEASE_HOST[0] || payload || !access.empty() || path.find(L"..")!=wstring::npos ||
-           !path.starts_with(XMB_RELEASE_PREFIX L"/XMediaBar-") || path.find_first_not_of(
-               L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-._~")!=wstring::npos)return {};
-        host=XMB_RELEASE_HOST;
+        if(!XMB_RELEASE_HOST[0] || payload || !access.empty())return {};
+        if(githubUpdate) {
+            asset=!cdn && github::is_asset(path);
+            if(!asset && !cdn && path!=github::listPath && path!=github::latestPath)return {};
+            host=cdn?github::cdn:L"api.github.com";
+        } else {
+            if(path.find(L"..")!=wstring::npos || !path.starts_with(XMB_RELEASE_PREFIX L"/XMediaBar-") ||
+               path.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-._~")!=wstring::npos)return {};
+            host=XMB_RELEASE_HOST;
+        }
     }
     if(dest>=Endpoint::Art1 && dest<=Endpoint::Art4){
         if(payload || !access.empty() || !path.ends_with(L".jpg?param=640y640"))return {};
@@ -44,7 +53,7 @@ static Response perform(Endpoint dest,wstring const& path,std::optional<string> 
     int port=local?(dest==Endpoint::Beefweb?8880:23330):443;
     Handle session(WinHttpOpen(L"XMediaBar/0.1 (Windows desktop lyrics)",local?WINHTTP_ACCESS_TYPE_NO_PROXY:WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0));
-    int timeout=local?550:3200;
+    int timeout=local?550:githubUpdate?8000:3200;
     if (!session || !WinHttpSetTimeouts(session,timeout,timeout,timeout,timeout)) return {};
     Handle connection(WinHttpConnect(session,host,INTERNET_PORT(port),0));
     if (!connection) return {};
@@ -54,6 +63,8 @@ static Response perform(Endpoint dest,wstring const& path,std::optional<string> 
     DWORD disabled=WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_AUTHENTICATION|WINHTTP_DISABLE_COOKIES;
     if (!WinHttpSetOption(operation,WINHTTP_OPTION_DISABLE_FEATURE,&disabled,sizeof(disabled))) return {};
     wstring fields;
+    if(githubUpdate && !cdn)
+        fields=asset?L"Accept: application/octet-stream\r\n":L"Accept: application/vnd.github+json\r\n";
     if(token)fields=L"Content-Type: application/x-www-form-urlencoded\r\n";
     else if(payload)fields=L"Content-Type: application/json\r\n";
     if(!access.empty())fields+=L"Authorization: Bearer "+wstring(access)+L"\r\n";
@@ -66,6 +77,13 @@ static Response perform(Endpoint dest,wstring const& path,std::optional<string> 
     Response result;
     DWORD size=sizeof(DWORD);
     if (!WinHttpQueryHeaders(operation,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&result.status,&size,nullptr)) return {};
+    if(asset && result.status==302 && !stopped()) {
+        wchar_t target[4097]{};size=sizeof(target);
+        if(!WinHttpQueryHeaders(operation,WINHTTP_QUERY_LOCATION,nullptr,target,&size,nullptr))return {};
+        auto follow=github::redirect_path(wstring_view(target,size/sizeof(wchar_t)));
+        if(follow.empty())return {};
+        return perform(Endpoint::Update,follow,{},limit,cancelled,L"GET",{},true);
+    }
     if(result.status==429) {
         size=sizeof(DWORD);
         if(!WinHttpQueryHeaders(operation,WINHTTP_QUERY_RETRY_AFTER|WINHTTP_QUERY_FLAG_NUMBER,

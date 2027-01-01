@@ -29,7 +29,7 @@ const entries: Array<Entry> = [
   { title: "关于与启动", detail: "版本、开机自启、静音演示与隐私说明", words: "启动项 自动启动 退出 自启动 隐私 离线", page: 8, tab: 0 },
   { title: "恢复窗口位置", detail: "重置胶囊、桌面卡片和专注窗口的位置", words: "找不到窗口 丢失 不见了 屏幕外 恢复默认", page: 0, tab: 0 },
   { title: "找不到歌名？查看连接指引", detail: "按播放器排查系统媒体控制与桌面适配", words: "没歌名 没有歌名 识别 标题 连不上 网易云 qq 酷狗 酷我 汽水 波点 音乐 播放器 来源 smtc", page: 1, tab: 3 },
-  { title: "检查更新", detail: "版本、安装包与本地清单校验", words: "新版本 升级 更新 sha256 下载 校验 msi zip 清单 发布 自动更新", page: 8, tab: 1 },
+  { title: "检查更新", detail: "GitHub 版本、下载与本地清单校验", words: "新版本 升级 更新 sha256 下载 校验 msi zip 清单 发布 自动更新 github release beta 便携包", page: 8, tab: 1 },
   { title: "本机歌词目录", detail: "添加多个目录，扫描子目录或调整优先级", words: "文件夹 路径 关联 文件 索引 目录 扫描 本地歌词", page: 2, tab: 3 },
   { title: "椒盐音乐 · SPW Lyrics", detail: "只读订阅本机插件歌词和时间轴", words: "salt player 插件 spw api 端口 令牌 spl", page: 2, tab: 4 },
   { title: "胶囊组件顺序", detail: "移动封面、歌词、频谱和播控，按需显示收藏与设备", words: "盖子 右侧 封面靠右 排序 音量 图标 悬停", page: 0, tab: 3 },

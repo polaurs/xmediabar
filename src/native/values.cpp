@@ -67,6 +67,7 @@ int App::get(wstring_view key,int i) const {
     if(key==L"watchPlayer")return startupMode;
     if(key==L"watchCount")return link::count;
     if(key==L"updateConfigured")return !release_host().empty();
+    if(key==L"updateGitHub")return github_releases();
     if(key==L"updateBusy")return updateInfo.working;
     if(key==L"updateReady")return !updateInfo.file.empty();
     if(key==L"updateAvailable")return updateInfo.downloadable();
@@ -207,8 +208,21 @@ wstring App::text(wstring_view key,int i) const {
         if(startupMode==link::other)return L"检测到其他版本的启动项，未覆盖";
         return startupMode==link::direct?L"登录 Windows 时启动":L"手动启动";
     }
-    if(key==L"updateProvider")return release_host().empty()?L"此构建未配置在线发布地址":L"发布主机  "+release_host();
-    if(key==L"updateStatus")return updateInfo.message.empty()?L"等待检查":updateInfo.message;
+    if(key==L"updateProvider"){
+        if(demo)return L"静音演示只支持本地校验";
+        if(github_releases()){
+            auto version=release_version();
+            return version.ends_with(L"-dev")?L"GitHub Releases  ·  开发版、Beta 和正式版":
+                version.ends_with(L"-beta")?L"GitHub Releases  ·  Beta 和正式版":L"GitHub Releases  ·  仅正式版";
+        }
+        return release_host().empty()?L"此构建仅支持本地校验":L"发布主机  "+release_host();
+    }
+    if(key==L"updateStatus")return updateInfo.message.empty()?L"尚未检查更新":updateInfo.message;
+    if(key==L"updateMsi" || key==L"updateZipName"){
+        const bool zip=key==L"updateZipName";
+        auto const& item=zip?updateInfo.release.zip:updateInfo.release.msi;
+        return (zip?L"便携包  ·  ":L"安装包  ·  ")+item.name+L"    "+std::to_wstring((item.size+1023)/1024)+L" KiB";
+    }
     if(key==L"updateName")return updateInfo.portable?updateInfo.release.zip.name:updateInfo.release.msi.name;
     if(key==L"updateHash")return updateInfo.portable?updateInfo.release.zip.sha:updateInfo.release.msi.sha;
     if(key==L"title")return track.title;

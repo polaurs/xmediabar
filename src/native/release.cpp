@@ -1,6 +1,7 @@
 #include "release.hpp"
 #include "json.hpp"
 #include "http.hpp"
+#include "github.hpp"
 #include "xmb_build.h"
 #include <bcrypt.h>
 #include <msi.h>
@@ -12,16 +13,13 @@
 namespace mb {
 wstring release_version(){return XMB_VERSION;}
 wstring release_host(){return XMB_RELEASE_HOST;}
+bool github_releases(){return XMB_GITHUB_RELEASES!=0;}
 
-namespace {
-constexpr size_t maxItem=16u*1024*1024;
-constexpr size_t maxManifest=32u*1024;
-constexpr auto upgradeCode=L"{26AA3EA6-DC47-49CE-98CF-BA49A7E57982}";
-using Version=std::array<int,4>;
-std::optional<Version> parse_version(wstring_view text) {
-    Version v{};
+std::optional<ReleaseVersion> parse_release_version(wstring_view text) {
+    ReleaseVersion v{};
     if(text.ends_with(L"-dev"))text.remove_suffix(4);
-    else v[3]=1;
+    else if(text.ends_with(L"-beta")){text.remove_suffix(5);v[3]=1;}
+    else v[3]=2;
     for(int i=0;i<3;i++) {
         auto dot=text.find(L'.');
         if((dot==text.npos)!=(i==2))return {};
@@ -36,6 +34,10 @@ std::optional<Version> parse_version(wstring_view text) {
     }
     return v;
 }
+namespace {
+constexpr size_t maxItem=16u*1024*1024;
+constexpr size_t maxManifest=32u*1024;
+constexpr auto upgradeCode=L"{26AA3EA6-DC47-49CE-98CF-BA49A7E57982}";
 bool package(Json const& j,wstring const& expected,Package& entry) {
     if(!j || str(j,L"file")!=expected)return false;
     auto size=j.GetNamedValue(L"bytes",nullptr);
@@ -116,10 +118,10 @@ bool same_publisher(fs::path const& path) {
     return !local.empty() && local==signer(path);
 }
 
-UpdateInfo inspect(Release const& release,fs::path const& dir,bool remote) {
+UpdateInfo inspect(Release const& release,fs::path const& dir,bool remote,bool portable=false) {
     UpdateInfo result;
-    result.release=release;result.remote=remote;
-    auto file=dir/release.msi.name;
+    result.release=release;result.remote=remote;result.portable=portable;
+    auto file=dir/(portable?release.zip.name:release.msi.name);
     std::error_code ec;
     if(!fs::exists(file,ec) && !ec && !remote){file=dir/release.zip.name;result.portable=true;}
     ReadLock lock(file);
@@ -139,25 +141,27 @@ UpdateInfo inspect(Release const& release,fs::path const& dir,bool remote) {
 }
 UpdateInfo process(UpdateAction task,UpdateInfo previous,fs::path const& location,std::atomic<bool>& stop) {
     UpdateInfo out;
-    if(task==UpdateAction::Download) {
+    if(task==UpdateAction::Download || task==UpdateAction::DownloadZip) {
         if(!previous.downloadable() || location.empty())return out;
         auto const& r=previous.release;
-        out.remote=true;out.release=r;
-        auto file=location/r.msi.name;
+        out.remote=true;out.release=r;out.portable=task==UpdateAction::DownloadZip;
+        auto const& item=out.portable?r.zip:r.msi;
+        auto file=location/item.name;
         std::error_code ec;
         if(fs::is_regular_file(file,ec)){
-            auto existing=inspect(r,location,true);
+            auto existing=inspect(r,location,true,out.portable);
             if(!existing.file.empty())return existing;
         }
-        auto response=request(Endpoint::Update,XMB_RELEASE_PREFIX L"/"+r.msi.name,{},r.msi.size,&stop);
+        const auto path=github_releases()?github::asset_path(item.githubId):XMB_RELEASE_PREFIX L"/"+item.name;
+        auto response=request(Endpoint::Update,path,{},item.size,&stop);
         if(stop)return {};
-        if(!response || response.bytes.size()!=r.msi.size || package_sha256(response.bytes)!=r.msi.sha){
-            out.message=L"下载失败或安装包摘要不符，未使用此文件";return out;
+        if(response.status!=200 || response.bytes.size()!=item.size || package_sha256(response.bytes)!=item.sha){
+            out.message=L"下载失败或文件摘要不符，未使用此文件";return out;
         }
         if(!write_atomic(file,std::string_view(reinterpret_cast<char const*>(response.bytes.data()),response.bytes.size()))){
             out.message=L"无法保存至更新目录，请检查磁盘空间";return out;
         }
-        return inspect(r,location,true);
+        return inspect(r,location,true,out.portable);
     }
     string text;
     if(task==UpdateAction::Local) {
@@ -166,6 +170,8 @@ UpdateInfo process(UpdateAction task,UpdateInfo previous,fs::path const& locatio
         }
         auto bytes=read_file(location,maxManifest);
         text.assign(bytes.begin(),bytes.end());
+    } else if(github_releases()) {
+        return check_github_releases(release_version(),stop);
     } else {
         auto response=request(Endpoint::Update,XMB_RELEASE_PREFIX L"/XMediaBar-win-x64.json",{},maxManifest,&stop);
         if(!response || stop){out.message=L"无法读取发布清单，请稍后再试";return out;}
@@ -197,7 +203,7 @@ std::optional<Release> release_manifest(std::string_view data,wstring_view runni
         if(!root || root.GetNamedNumber(L"schema",0)!=1 || str(root,L"product")!=L"XMediaBar" ||
             str(root,L"platform")!=L"win-x64")return {};
         Release r;r.version=str(root,L"version");
-        auto current=parse_version(running),incoming=parse_version(r.version);
+        auto current=parse_release_version(running),incoming=parse_release_version(r.version);
         if(!current || !incoming)return {};
         r.newer=*incoming>*current;
         auto base=L"XMediaBar-"+r.version+L"-win-x64";
@@ -208,7 +214,7 @@ std::optional<Release> release_manifest(std::string_view data,wstring_view runni
 }
 bool start_new_installer(UpdateInfo const& info) {
     if(!info.installable())return false;
-    auto current=parse_version(release_version()),candidate=parse_version(info.release.version);
+    auto current=parse_release_version(release_version()),candidate=parse_release_version(info.release.version);
     if(!current || !candidate || *candidate<=*current)return false;
     ReadLock lock(info.file);
     if(!lock.matches(info.release.msi) || !correct_product(info.file,info.release) || !same_publisher(info.file))return false;
@@ -219,13 +225,14 @@ bool start_new_installer(UpdateInfo const& info) {
 }
 bool Updates::start(UpdateAction task,fs::path location) {
     auto previous=read();
-    if(previous.working || (task==UpdateAction::Download && !previous.downloadable()))return false;
+    const bool download=task==UpdateAction::Download || task==UpdateAction::DownloadZip;
+    if(previous.working || (download && (!previous.downloadable() || location.empty())))return false;
     if(thread.joinable())thread.join();
     stop=false;
     {
         std::lock_guard lock(mutex);
         info={};info.working=true;info.revision=previous.revision+1;
-        info.message=task==UpdateAction::Check?L"正在检查更新…":task==UpdateAction::Download?L"正在下载并校验…":L"正在核对本地清单和软件包…";
+        info.message=task==UpdateAction::Check?L"正在检查更新…":download?L"正在下载并校验…":L"正在核对本地清单和软件包…";
     }
     thread=std::thread([this,task,location=std::move(location),previous]{
         Apartment com;
@@ -233,7 +240,10 @@ bool Updates::start(UpdateAction task,fs::path location) {
         try {result=process(task,previous,location,stop);}
         catch(...) {result.message=L"更新检查失败，原有程序不受影响";}
         std::lock_guard lock(mutex);
-        if(stop){result={};result.message=L"已取消";}
+        if(stop){
+            result=(task==UpdateAction::Download || task==UpdateAction::DownloadZip)?previous:UpdateInfo{};
+            result.message=L"已取消";
+        }
         result.revision=info.revision+1;
         info=std::move(result);
     });

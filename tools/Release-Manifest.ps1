@@ -1,7 +1,7 @@
 # Generate this after packaging and, for a signed release, after signing.
 param([Parameter(Mandatory)][string]$Version,[string]$Directory='dist')
 $ErrorActionPreference='Stop'
-if ($Version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-dev)?$'){throw 'Bad release version'}
+if ($Version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-(dev|beta))?$'){throw 'Bad release version'}
 $release=[ordered]@{schema=1; product='XMediaBar'; platform='win-x64'; version=$Version}
 $hashes=foreach($kind in 'msi','zip') {
     $item=Get-Item -LiteralPath (Join-Path $Directory "XMediaBar-$Version-win-x64.$kind")
