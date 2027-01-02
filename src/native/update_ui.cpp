@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "github.hpp"
+#include <shellapi.h>
 #include <shlobj.h>
 #include <ctime>
 
@@ -47,13 +48,20 @@ void App::update_action(wstring_view key) {
     if(!persist || demo)return;
     if(key==L"updateInstall" && updateInfo.installable()) {
         inDialog=true;
-        const auto question=L"退出 XMediaBar 并打开版本 "+updateInfo.release.version+L" 的安装向导？";
-        int reply=MessageBoxW(owner,question.c_str(),L"确认升级",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2);
+        auto result=confirm_upgrade(updateInfo,
+            [owner](wstring const& text,UINT flags){return MessageBoxW(owner,text.c_str(),L"确认升级",flags);},
+            [this]{return prefs.save();},
+            [owner](fs::path const& msi) {
+                SHELLEXECUTEINFOW launch{sizeof(launch)};
+                launch.hwnd=owner;launch.lpVerb=L"open";launch.lpFile=msi.c_str();
+                launch.fMask=SEE_MASK_NOASYNC|SEE_MASK_FLAG_NO_UI;launch.nShow=SW_SHOWNORMAL;
+                return ShellExecuteExW(&launch)!=0;
+            });
         inDialog=false;
-        if(reply!=IDYES)return;
-        if(!prefs.save()){toast(L"无法保存设置，已取消升级");return;}
-        if(start_new_installer(updateInfo))run=false;
-        else toast(L"重新校验或打开安装向导失败");
+        if(result==UpgradeResult::Opened)run=false;
+        else if(result==UpgradeResult::SaveFailed)toast(L"无法保存设置，已取消升级");
+        else if(result==UpgradeResult::Rejected)toast(L"安装包复验失败，请重新下载");
+        else if(result==UpgradeResult::OpenFailed)toast(L"无法打开安装向导");
         return;
     }
     if(release_host().empty())return;

@@ -46,6 +46,9 @@ try {
     $version = (Get-Content -Raw ./VERSION).Trim()
     Write-Host "XMediaBar $version / XFrame $frameVersion / MSVC $($tc.Tools) / Windows SDK $($tc.Sdk)"
     . ./tools/Build-Config.ps1
+    if ($Action -eq 'package' -and !(Test-Path -LiteralPath (Get-XmbUpdateKeyFile) -PathType Leaf)) {
+        throw 'Packaging requires the existing XMediaBar update signing profile. Use build.ps1 test for local verification.'
+    }
     Write-XmbConfig $version $UpdateBase "$pwd/build/xmb_build.h"
     $convert = Join-Path (Split-Path -Parent $tc.Link) 'cvtres.exe'
     $toolKey = Get-XmbBuildKey @($tc.Cl,$tc.Link,'tools/Toolchain.ps1') @(
@@ -147,9 +150,11 @@ try {
         Invoke-XmbTool $tc.Cl ($flags + @('/Fo:build/desktop_protocols.obj','tests/desktop_protocols.cpp','/Fe:build/desktop_protocols.exe') + $desktopObjects + @('/link') + $libraries)
         Invoke-XmbTool './build/desktop_protocols.exe' @()
         ./tests/config.ps1
+        ./tests/update_signing.ps1
         # Keep OAuth symbols for the app while supplying only a closed, in-memory
         # update feed. This exercises both the worker and the real settings hooks.
-        $releaseObjects=@($objects | Where-Object { $_ -ne 'build/obj/http.obj' })
+        # The offline test supplies its own transport and ephemeral signing identity.
+        $releaseObjects=@($objects | Where-Object { $_ -notin 'build/obj/http.obj','build/obj/update_key.obj' })
         Invoke-XmbTool $tc.Cl ($flags + @('/DXMB_TEST_PUBLISHER','/c','/Fo:build/release_http.obj','src/native/http.cpp'))
         Invoke-XmbTool $tc.Cl ($flags + @('/Fo:build/releases.obj','tests/releases.cpp','build/release_http.obj','/Fe:build/releases.exe') + $releaseObjects + @('/link') + $libraries)
         Invoke-XmbTool './build/releases.exe' @()
@@ -168,7 +173,18 @@ try {
         } finally { $smoke.Dispose() }
         Write-Host 'Offline tests passed.'
     }
-    if ($Action -eq 'package') { ./tools/Package.ps1 -Version $version }
+    if ($Action -eq 'package') {
+        # Check the final package with an older version number and the same
+        # production public key. This executable has no installation step.
+        $prior='build/fixtures/update-gate'
+        [void][IO.Directory]::CreateDirectory("$pwd/$prior")
+        Write-XmbConfig '0.0.0-dev' '' "$pwd/$prior/xmb_build.h"
+        $gateObjects=@('common','http','github_release','update_key') | ForEach-Object { "build/obj/$_.obj" }
+        Invoke-XmbTool $tc.Cl (@("/I$prior") + $flags + @('/MP2',"/Fo:$prior/","/Fe:$prior/update_gate.exe",
+            'tests/update_gate.cpp','src/native/release.cpp') + $gateObjects + @('/link') + $libraries)
+        ./tools/Package.ps1 -Version $version
+        Invoke-XmbTool "$prior/update_gate.exe" @('dist/XMediaBar-win-x64.json')
+    }
     if ($Action -eq 'stress') {
         Invoke-XmbTool $console @('--stress')
         Invoke-XmbTool $console @('--idle-test')

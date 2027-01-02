@@ -191,15 +191,15 @@ void App::render_setup() {
         prefs.set(L"updateAuto",0);
         if(frame==77 || frame==78) {
             auto& r=updateInfo.release;
-            r.version=L"0.1.16-beta";r.newer=true;
-            r.msi={L"XMediaBar-0.1.16-beta-win-x64.msi",wstring(64,L'0'),1138688};
-            r.zip={L"XMediaBar-0.1.16-beta-win-x64.zip",wstring(64,L'0'),1113046};
+            r.version=L"0.1.18-beta";r.newer=true;
+            r.msi={L"XMediaBar-0.1.18-beta-win-x64.msi",wstring(64,L'0'),1138688};
+            r.zip={L"XMediaBar-0.1.18-beta-win-x64.zip",wstring(64,L'0'),1113046};
             updateInfo.remote=true;
-            updateInfo.message=L"发现新版本 0.1.16-beta  ·  请选择要下载的文件";
+            updateInfo.message=L"发现新版本 0.1.18-beta  ·  更新签名已验证";
             if(frame==78) {
                 prefs.set(L"theme",2);
                 updateInfo.file=r.msi.name;
-                updateInfo.message=L"安装包摘要相符，未确认同一受信任签名。仅可查看文件";
+                updateInfo.message=L"更新签名、版本和安装包校验通过，可确认升级";
             }
         } else if(frame==79) {
             updateInfo.working=true;updateInfo.message=L"正在检查更新…";
@@ -403,7 +403,8 @@ bool App::capture(int index,void const* pixels,int w,int h) {
         if(has(L"updateAuto")!=online || has(L"updatePage")!=github_releases() ||
            has(L"updateCheck")!=(online && frameNo!=79) || has(L"updateLocal")!=(frameNo!=79) ||
            has(L"updateZip")!=(online && frameNo==77) || has(L"updateDownload")!=(online && frameNo==77) ||
-           has(L"updateFile")!=(frameNo==78) || has(L"updateCancel")!=(frameNo==79) || has(L"updateInstall"))return false;
+           has(L"updateFile")!=(frameNo==78) || has(L"updateCancel")!=(frameNo==79) ||
+           has(L"updateInstall")!=(frameNo==78) || updateInfo.installable() || updateInfo.downloadable())return false;
     }
     if(index==Settings && frameNo==63 && (text(L"player")!=L"网易云音乐" || text(L"lyricsSource")!=L"QQ 音乐" ||
        !text(L"matchedFile").ends_with(L"本地 → QQ 音乐 → 网易云音乐 → LRCLIB")))return false;

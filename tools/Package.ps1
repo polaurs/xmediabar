@@ -22,5 +22,6 @@ Compress-Archive -LiteralPath $portable -DestinationPath $zip -CompressionLevel 
 ./tools/New-Msi.ps1 -Version $Version -Output $msi
 ./tests/package.ps1 -Msi $msi -Zip $zip -Version $Version
 ./tools/Release-Manifest.ps1 -Version $Version
+./tools/Verify-Release.ps1 -Version $Version
 & ./build/releases.exe dist/XMediaBar-win-x64.json
 if ($LASTEXITCODE -ne 0) {throw "Release manifest verification failed ($LASTEXITCODE)"}

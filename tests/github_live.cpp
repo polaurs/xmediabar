@@ -29,7 +29,8 @@ int wmain(int argc,wchar_t** argv) {
         bool portable=action==UpdateAction::DownloadZip;
         auto const& item=portable?state.release.zip:state.release.msi;
         if(!result.remote || result.portable!=portable || result.file!=dir/item.name ||
-           result.release.version!=state.release.version || result.installable() ||
+           result.release.version!=state.release.version || !result.release.proof ||
+           result.installable()==portable || installer_verified(result)==portable ||
            fs::file_size(result.file)!=item.size ||
            package_sha256(read_file(result.file,16*1024*1024))!=item.sha)return 7;
         std::printf("Verified %s %zu bytes %s\n",utf8(item.name).c_str(),item.size,utf8(item.sha).c_str());

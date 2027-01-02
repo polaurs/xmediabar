@@ -83,8 +83,9 @@ int App::get(wstring_view key,int i) const {
     if(key==L"updateGitHub")return github_releases();
     if(key==L"updateBusy")return updateInfo.working;
     if(key==L"updateReady")return !updateInfo.file.empty();
-    if(key==L"updateAvailable")return updateInfo.downloadable();
-    if(key==L"updateTrusted")return updateInfo.installable() && !demo && !quiet;
+    // Off-screen previews draw the buttons without authorizing any operation.
+    if(key==L"updateAvailable")return renderTest && quiet ? frameNo==77 : updateInfo.downloadable();
+    if(key==L"updateTrusted")return renderTest && quiet ? frameNo==78 : updateInfo.installable() && !demo && !quiet;
     if(key==L"render")return renderTest;
     if(key==L"delay") {
         if((quiet && !idle) || !run)return 0;

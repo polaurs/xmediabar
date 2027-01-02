@@ -14,7 +14,7 @@ try {
     if(!$RunningVersion){$RunningVersion=(Get-Content VERSION -Raw).Trim()}
     Write-XmbConfig $RunningVersion 'github' "$pwd/$dir/xmb_build.h"
     $flags=@("/I$dir") + (Get-XmbCompileFlags)
-    $sources=@('common','http','release','github_release') | ForEach-Object { "src/native/$_.cpp" }
+    $sources=@('common','http','release','github_release','update_key') | ForEach-Object { "src/native/$_.cpp" }
     Invoke-XmbTool $tc.Cl ($flags + @('/MP4',"/Fo:$dir/","/Fe:$dir/github_live.exe",'tests/github_live.cpp') +
         $sources + @('/link') + (Get-XmbSystemLibraries))
     $options=@()

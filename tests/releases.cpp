@@ -4,12 +4,44 @@
 #include "http.hpp"
 #include "github.hpp"
 #include "xmb_build.h"
+#include <bcrypt.h>
 #include <cstdio>
 
 using namespace mb;
 namespace {
 string feed,listing,stable;
 vector<uint8_t> payload;
+// Only this offline executable replaces update_key.obj. The real package
+// branch below keeps the production pin and has no signing key.
+UpdatePublicKey testPin=XMB_UPDATE_PUBLIC_KEY;
+struct TestSigner {
+    BCRYPT_KEY_HANDLE key=nullptr;
+    UpdatePublicKey blob{};
+    TestSigner() {
+        ULONG written=0;
+        if(BCryptGenerateKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE,&key,256,0)<0 ||
+           BCryptFinalizeKeyPair(key,0)<0 ||
+           BCryptExportKey(key,nullptr,BCRYPT_ECCPUBLIC_BLOB,blob.data(),ULONG(blob.size()),&written,0)<0 ||
+           written!=blob.size())std::abort();
+    }
+    ~TestSigner(){BCryptDestroyKey(key);}
+    vector<uint8_t> sign(string const& data) const {
+        uint8_t hash[32]{};
+        vector<uint8_t> result(updateSignatureSize);
+        ULONG n=0;
+        if(BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,(PUCHAR)data.data(),ULONG(data.size()),hash,sizeof(hash))<0 ||
+           BCryptSignHash(key,nullptr,hash,sizeof(hash),result.data(),ULONG(result.size()),&n,0)<0 ||
+           n!=result.size())std::abort();
+        return result;
+    }
+};
+TestSigner& test_signer(){static TestSigner key;return key;}
+std::map<string,vector<uint8_t>> signatures;
+vector<uint8_t> const& mock_signature(string const& data) {
+    auto& value=signatures[data];
+    if(value.empty())value=test_signer().sign(data);
+    return value;
+}
 std::atomic<int> reads=0,downloads=0,manifests=0;
 std::atomic<bool> hold=false,bad=false;
 DWORD status=200;
@@ -36,7 +68,8 @@ string publication(string version,string const& manifest) {
     return "{\"tag_name\":\"v"+version+"\",\"draft\":false,\"published_at\":\"2027-01-01T00:00:00Z\","
         "\"prerelease\":"+(version.find('-')==string::npos?"false":"true")+",\"assets\":["+
         item("XMediaBar-win-x64.json",101,{manifest.begin(),manifest.end()})+","+
-        item(base+".msi",102,payload)+","+item(base+".zip",103,payload)+"]}";
+        item(base+".msi",102,payload)+","+item(base+".zip",103,payload)+","+
+        item("XMediaBar-win-x64.json.sig",104,mock_signature(manifest))+"]}";
 }
 bool await_done(Updates& updates) {
     auto until=ticks()+5000;
@@ -45,6 +78,7 @@ bool await_done(Updates& updates) {
 }
 }
 namespace mb {
+UpdatePublicKey const& update_public_key(){return testPin;}
 Response request(Endpoint endpoint,wstring const& path,std::optional<string> post,size_t limit,
                  std::atomic<bool> const* stop) {
     if(endpoint!=Endpoint::Update || post || !stop)std::abort();
@@ -60,6 +94,8 @@ Response request(Endpoint endpoint,wstring const& path,std::optional<string> pos
     }
     if(path==XMB_RELEASE_PREFIX L"/XMediaBar-win-x64.json" && limit==32768)
         return {200,{feed.begin(),feed.end()}};
+    if((path==github::asset_path(104) || path==XMB_RELEASE_PREFIX L"/XMediaBar-win-x64.json.sig") &&
+       limit==updateSignatureSize)return {200,mock_signature(feed)};
     if((path==XMB_RELEASE_PREFIX L"/XMediaBar-255.255.65535-win-x64.msi" ||
         path==XMB_RELEASE_PREFIX L"/XMediaBar-255.255.65535-win-x64.zip" ||
         path==github::asset_path(102) || path==github::asset_path(103)) && limit==payload.size()) {
@@ -82,25 +118,50 @@ int wmain(int argc,wchar_t** argv) {
         REQUIRE(updates.start(UpdateAction::Local,path) && await_done(updates));
         auto real=updates.read();
         REQUIRE(!real.file.empty() && !real.portable && !real.remote && !real.installable());
-        REQUIRE(real.release.version==release_version() && !real.release.newer);
+        REQUIRE(real.release.version==release_version() && !real.release.newer && real.release.proof);
+        REQUIRE(!installer_verified(real));
         auto zip=path.parent_path()/real.release.zip.name;
         REQUIRE(package_sha256(read_file(zip,16*1024*1024))==real.release.zip.sha);
         fs::create_directories(dir);
         fs::copy_file(path,dir/path.filename());fs::copy_file(zip,dir/zip.filename());
+        // A copied manifest and a perfectly matching ZIP still need a signature.
+        REQUIRE(updates.start(UpdateAction::Local,dir/path.filename()) && await_done(updates));
+        REQUIRE(updates.read().file.empty() && !updates.read().release.proof);
+        auto sig=fs::path(path.wstring()+L".sig");
+        fs::copy_file(sig,dir/sig.filename());
+        REQUIRE(write_atomic(dir/path.filename(),real.release.proof->document+" "));
+        REQUIRE(updates.start(UpdateAction::Local,dir/path.filename()) && await_done(updates));
+        REQUIRE(updates.read().file.empty() && !updates.read().release.proof);
+        fs::copy_file(path,dir/path.filename(),fs::copy_options::overwrite_existing);
         REQUIRE(updates.start(UpdateAction::Local,dir/path.filename()) && await_done(updates));
         REQUIRE(updates.read().portable && updates.read().file==dir/zip.filename() && !updates.read().installable());
         REQUIRE(write_atomic(dir/zip.filename(),"partial"));
         REQUIRE(updates.start(UpdateAction::Local,dir/path.filename()) && await_done(updates));
         REQUIRE(updates.read().file.empty() && !updates.read().installable());
         REQUIRE(!reads && !downloads);
-        std::printf("Real update manifest: %d checks, MSI product and file digest, ZIP digest, partial ZIP rejected\n",count);
+        fs::remove(dir/zip.filename());fs::remove(dir/path.filename());fs::remove(dir/sig.filename());fs::remove(dir);
+        std::printf("Real signed manifest: %d checks, signature, MSI product and digest, ZIP digest, edits rejected\n",count);
         return 0;
     }
+    testPin=test_signer().blob;
     payload={'a','b','c'};
     REQUIRE(package_sha256(payload)==L"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     feed=mock_manifest(L"0.1.0",payload);
+    auto valid=mock_signature(feed);
+    REQUIRE(verified_manifest(feed,valid,L"0.0.9"));
+    REQUIRE(!verified_manifest(feed,{},L"0.0.9"));
+    REQUIRE(!verified_manifest(feed+" ",valid,L"0.0.9"));
+    REQUIRE(!verified_manifest(feed,TestSigner{}.sign(feed),L"0.0.9"));
+    auto corrupt=valid;corrupt[0]^=1;
+    REQUIRE(!verified_manifest(feed,corrupt,L"0.0.9"));
+    valid.pop_back();
+    REQUIRE(!verified_manifest(feed,valid,L"0.0.9"));
+    auto devOnly=mock_manifest(L"1.0.0-dev",payload);
+    REQUIRE(!verified_manifest(devOnly,mock_signature(devOnly),L"0.1.0-beta"));
     auto initial=release_manifest(feed,L"0.1.0-dev");
     REQUIRE(initial && initial->newer && initial->msi.size==3);
+    UpdateInfo unsignedInfo;unsignedInfo.remote=true;unsignedInfo.release=*initial;
+    REQUIRE(!unsignedInfo.downloadable() && !unsignedInfo.installable());
     REQUIRE(!release_manifest(feed,L"0.1.0")->newer && !release_manifest(feed,L"0.10.0")->newer);
     REQUIRE(!release_manifest(mock_manifest(L"0.1.0-dev",payload),L"0.1.0")->newer);
     REQUIRE(release_manifest(mock_manifest(L"1.10.11",payload),L"1.9.99")->newer);
@@ -148,6 +209,20 @@ int wmain(int argc,wchar_t** argv) {
     REQUIRE(check(L"0.1.14-beta").release.version==L"0.1.13");
     listing="["+changed(beta,".zip",".txt")+"]";
     REQUIRE(!check(L"0.1.12-beta").downloadable() && manifests==1);
+    listing="["+changed(beta,".json.sig",".json.missing")+"]";
+    REQUIRE(!check(L"0.1.12-beta").downloadable() && manifests==1);
+    listing="["+changed(beta,"\"id\":104","\"id\":101")+"]";
+    REQUIRE(!check(L"0.1.12-beta").downloadable() && manifests==1);
+    listing="["+changed(beta,"\"size\":64,","\"size\":65,")+"]";
+    REQUIRE(!check(L"0.1.12-beta").downloadable() && manifests==1);
+    // Even when the published digest follows an invalid signature, the
+    // installed public key remains authoritative. No package is downloaded.
+    signatures[feed][0]^=1;
+    listing="["+beta+"]";
+    REQUIRE(!check(L"0.1.12-beta").downloadable() && downloads==0);
+    listing="["+publication("0.1.13-beta",feed)+"]";
+    REQUIRE(!check(L"0.1.12-beta").downloadable() && downloads==0);
+    signatures[feed][0]^=1;
     listing="["+changed(beta,"\"id\":102","\"id\":103")+"]";
     REQUIRE(!check(L"0.1.12-beta").downloadable());
     listing="["+changed(beta,"\"size\":3,","\"size\":4,")+"]";
@@ -215,14 +290,14 @@ int wmain(int argc,wchar_t** argv) {
         app.update_tick();
         REQUIRE(await_done(app.updates));app.update_tick();
         REQUIRE(app.get(L"updateAvailable") && !app.get(L"updateTrusted") && app.get(L"updateDay")>0);
-        REQUIRE(reads==before+2 && downloads==priorDownloads && !fs::exists(app.prefs.root/L"updates"));
+        REQUIRE(reads==before+3 && downloads==priorDownloads && !fs::exists(app.prefs.root/L"updates"));
         auto target=app.target(L"updateZip",0);
         app.now+=1900000;app.update_tick();
-        REQUIRE(!app.updateInfo.working && reads==before+2 && target==app.target(L"updateZip",0));
+        REQUIRE(!app.updateInfo.working && reads==before+3 && target==app.target(L"updateZip",0));
         app.set(L"updateAuto",0);
         app.command(L"updateCheck",0,Settings);
         REQUIRE(await_done(app.updates));app.update_tick();
-        REQUIRE(app.get(L"updateAvailable") && target!=app.target(L"updateZip",0) && reads==before+4);
+        REQUIRE(app.get(L"updateAvailable") && target!=app.target(L"updateZip",0) && reads==before+6);
         REQUIRE(!app.get(L"updateAuto") && !app.get(L"telemetry") && downloads==priorDownloads);
         app.command(L"updateZip",0,Settings);
         REQUIRE(await_done(app.updates));app.update_tick();

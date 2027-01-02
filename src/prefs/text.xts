@@ -347,11 +347,11 @@ fn updates(p: u.Ui): void {
   s.detail(p, b.str("updateProvider"), 202);
   if (online) {
     s.toggle(p, "updateAuto", "每天自动检查一次更新", 243);
-    s.detail(p, "只查询版本和校验清单，不会自动下载软件包或上传诊断。", 270);
+    s.detail(p, "仅检查版本、清单和更新签名，不会自动下载或安装软件包。", 270);
     if (b.flag("updateGitHub")) { u.chip(p, "updatePage", 0, "GitHub 发布页", 503, 134, 141, 36, false); }
     if (!busy) { u.chip(p, "updateCheck", 0, "立即检查", 657, 134, 145, 36, true); }
   } else {
-    s.detail(p, "把 XMediaBar-win-x64.json 和同批发布的 MSI 或 ZIP 放在同一文件夹。", 242);
+    s.detail(p, "将同版的 JSON 清单、.sig 签名和 MSI 或 ZIP 放在同一文件夹。", 242);
     s.detail(p, "选择清单会核对同目录中的安装包，缺少安装包时会检查便携包。", 269);
   }
   s.rule(p, 298);
@@ -367,7 +367,7 @@ fn updates(p: u.Ui): void {
     u.label(p, b.str("updateName"), 249, 414, 535, 26, 13, 0, p.accent, 1);
     u.label(p, b.str("updateHash"), 249, 446, 535, 27, 12, 0, p.dim, 0.98);
   } else {
-    u.label(p, "SHA-256 相符仅说明文件与清单一致，请确认两者都来自可信渠道。", 249, 423, 535, 27, 12, 0, p.dim, 1);
+    u.label(p, "使用内置公钥验证更新签名，再按清单检查文件大小和 SHA-256。", 249, 423, 535, 27, 12, 0, p.dim, 1);
   }
   if (b.flag("updateReady")) { u.chip(p, "updateFile", 0, "查看文件", 232, 514, 124, 35, false); }
   if (b.flag("updateTrusted")) { u.chip(p, "updateInstall", 0, "退出并升级", 654, 514, 148, 35, true); }
@@ -375,7 +375,7 @@ fn updates(p: u.Ui): void {
     u.chip(p, "updateZip", 0, "下载便携包", 491, 514, 148, 35, false);
     u.chip(p, "updateDownload", 0, "下载安装包", 654, 514, 148, 35, true);
   }
-  s.detail(p, "仅同一受信任证书签名的新版 XMediaBar 安装包可在这里启动升级。", 585);
+  s.detail(p, "本地校验需同版 .sig。仅你确认后才会打开已验证的新版安装包。", 585);
 }
 
 fn startup(p: u.Ui): void {

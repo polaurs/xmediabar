@@ -93,10 +93,13 @@ UpdateInfo check_github_releases(wstring_view running,std::atomic<bool> const& s
     const auto files=array(selected.item,L"assets");
     const auto base=L"XMediaBar-"+version+L"-win-x64";
     auto manifest=asset(files,L"XMediaBar-win-x64.json",32768);
+    auto signature=asset(files,L"XMediaBar-win-x64.json.sig",updateSignatureSize);
     auto msi=asset(files,base+L".msi",16*1024*1024);
     auto zip=asset(files,base+L".zip",16*1024*1024);
-    if(!manifest || !msi || !zip || manifest->githubId==msi->githubId || manifest->githubId==zip->githubId ||
-       msi->githubId==zip->githubId)
+    if(!signature || signature->size!=updateSignatureSize)
+        return message(L"GitHub 更新签名缺失或长度异常，已停止更新");
+    if(!manifest || !msi || !zip ||
+       std::set<uint64_t>{manifest->githubId,signature->githubId,msi->githubId,zip->githubId}.size()!=4)
         return message(L"GitHub 上 "+version+L" 的发布文件不完整，请稍后重试");
 
     // Checking for updates never fetches a package. Pin the small manifest
@@ -107,14 +110,20 @@ UpdateInfo check_github_releases(wstring_view running,std::atomic<bool> const& s
     if(response.status!=200)return failure(response.status);
     if(response.bytes.size()!=manifest->size || package_sha256(response.bytes)!=manifest->sha)
         return message(L"GitHub 发布清单的大小或 SHA-256 不符，已停止更新");
-    auto release=release_manifest(response.text(),running);
-    if(!release || !release->newer || release->version!=version ||
+    auto proof=request(Endpoint::Update,github::asset_path(signature->githubId),{},signature->size,&stop);
+    if(stop)return {};
+    if(proof.status!=200)return failure(proof.status);
+    if(proof.bytes.size()!=signature->size || package_sha256(proof.bytes)!=signature->sha)
+        return message(L"更新签名文件与 GitHub 记录不符，已停止更新");
+    auto release=verified_manifest(response.text(),std::move(proof.bytes),running);
+    if(!release)return message(L"更新签名或清单校验失败，已停止更新");
+    if(!release->newer || release->version!=version ||
        release->msi.size!=msi->size || release->msi.sha!=msi->sha ||
        release->zip.size!=zip->size || release->zip.sha!=zip->sha)
         return message(L"发布清单与 GitHub 上的版本或文件信息不一致，已停止更新");
     release->msi.githubId=msi->githubId;
     release->zip.githubId=zip->githubId;
-    auto info=message(L"发现新版本 "+version+L"  ·  请选择要下载的文件");
+    auto info=message(L"发现新版本 "+version+L"  ·  更新签名已验证");
     info.remote=true;info.release=std::move(*release);
     return info;
 } catch(...) {

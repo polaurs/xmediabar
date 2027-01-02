@@ -1,4 +1,5 @@
 # One version for the resources, the XTS About page, the updater and MSI.
+. "$PSScriptRoot/Update-Signing.ps1"
 function Write-XmbConfig([string]$Version,[string]$UpdateBase,[string]$Path) {
     if ($Version -cnotmatch '^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,4})(-(dev|beta))?$') {
         throw 'Version must be major.minor.patch with optional -dev or -beta'
@@ -18,7 +19,11 @@ function Write-XmbConfig([string]$Version,[string]$UpdateBase,[string]$Path) {
         $folder=$Matches[2]
         if($domain.Contains('..') -or [uri]::CheckHostName($domain) -ne [System.UriHostNameType]::Dns){throw 'Invalid publisher host'}
     }
+    # The public pin is a build input. Never consult a downloaded key or a
+    # user preference when authenticating an update.
+    $publicKey = (Get-XmbUpdatePublicKey) -join ','
     $info=@(
+        "#define XMB_UPDATE_PUBLIC_KEY {$publicKey}"
         "#define XMB_GITHUB_RELEASES $github"
         "#define XMB_VERSION_WORDS $($v.Major),$($v.Minor),$($v.Build),0"
         "#define XMB_VERSION_STRING `"$Version\0`""

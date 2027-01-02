@@ -1,6 +1,7 @@
-# Generate this after packaging and, for a signed release, after signing.
+# All changes to the binaries, including any Authenticode signatures, come first.
 param([Parameter(Mandatory)][string]$Version,[string]$Directory='dist')
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/Update-Signing.ps1"
 if ($Version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-(dev|beta))?$'){throw 'Bad release version'}
 $release=[ordered]@{schema=1; product='XMediaBar'; platform='win-x64'; version=$Version}
 $hashes=foreach($kind in 'msi','zip') {
@@ -11,8 +12,13 @@ $hashes=foreach($kind in 'msi','zip') {
     "$digest  $($item.Name)"
 }
 $path=Join-Path $Directory 'XMediaBar-win-x64.json'
-$release | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
-$digest=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-$hashes+="$digest  XMediaBar-win-x64.json"
+$document=[Text.Encoding]::UTF8.GetBytes(($release | ConvertTo-Json -Depth 4) + "`n")
+$signature=New-XmbUpdateSignature $document
+[IO.File]::WriteAllBytes([IO.Path]::GetFullPath($path,$pwd.Path),$document)
+[IO.File]::WriteAllBytes([IO.Path]::GetFullPath("$path.sig",$pwd.Path),$signature)
+foreach($file in @($path,"$path.sig")) {
+    $digest=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    $hashes+="$digest  $(Split-Path $file -Leaf)"
+}
 Set-Content -LiteralPath (Join-Path $Directory 'SHA256SUMS.txt') -Value $hashes -Encoding ascii
 $hashes

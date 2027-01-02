@@ -2,3 +2,7 @@
 /dist/
 *.user
 *.pdb
+*.dpapi
+*.pfx
+*.p12
+*.key

@@ -2,7 +2,7 @@
 
 [下载 Windows 版](https://github.com/polaurs/xmediabar/releases) · [项目主页](https://github.com/polaurs/xmediabar) · [致敬 Melos](#致敬-melos) · [MITNC-1.0 许可](#许可)
 
-Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交互由 XTS 编写，绘制和透明窗口由同级目录的 XFrame 提供。当前提供 Windows x64 Beta 版，尚未签名。
+Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交互由 XTS 编写，绘制和透明窗口由同级目录的 XFrame 提供。Windows x64 Beta 版从 0.1.17 起支持应用内更新签名。安装包尚无 Windows 代码签名证书，系统仍可能提示未知发布者。
 
 ![带右侧封面的任务栏胶囊](docs/shots/taskbar.png)
 
@@ -19,7 +19,9 @@ Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交
 
 右击胶囊或托盘图标可选择模式、进入设置或恢复鼠标交互。打开设置按 Ctrl + F 搜索。默认不联网查词、不随登录启动。
 
-**从 0.1.12-dev 及更早的官方版本升级**需要先手动下载一次。0.1.13-beta 起，打开「关于与更新 → 检查更新」，点「立即检查」即可查询 GitHub Releases。Beta 版会提示新的 Beta 和正式版。每日自动检查默认关闭。发现更新后可手动下载 MSI 或 ZIP，校验通过后点击「查看文件」。[查看更新界面](docs/shots/updates.png)
+**从 0.1.16-beta 及更早版本升级**需要手动安装一次，才能用上内置的更新公钥。0.1.13-beta 起可在应用内下载，点「查看文件」定位 MSI，再退出旧版并运行安装包。更早的版本可直接从发布页下载。
+
+**后续更新**　在[「关于与更新 → 检查更新」](docs/shots/updates.png)点「立即检查」。Beta 版会提示新的 Beta 和正式版。每日自动检查默认关闭，开启后也只检查版本和签名。你选择下载 MSI、校验通过后，才会出现「退出并升级」。确认框默认选「否」。点「是」后应用保存设置、复验安装包，成功打开安装向导后退出。取消会继续运行。便携版 ZIP 始终需要手动解压。
 
 使用 MSI 安装时，如果旧包报错 `2228`，请关闭错误窗口并退出托盘中的 XMediaBar，直接运行 **0.1.11-dev 或更新版本** 的 MSI。无需删除原有设置、缓存或程序文件。[修复与升级测试记录](docs/verification.md)
 
@@ -51,7 +53,6 @@ Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交
 ./build.ps1 test
 ./build.ps1 integration
 ./build.ps1 stress
-./build.ps1 package
 ```
 
 日常构建默认使用 `--release --incremental --cache-dir build/xts-cache`。Windows xtsc v116.1 起也会缓存 XFrame 的原生 C 对象，每次仍按当前输入链接。打包使用整程序构建。用 `./build.ps1 build -Verbose` 查看模块命中数和复用的文件。
@@ -70,19 +71,27 @@ $cc = "$bundle/stage2/xtsc.exe"
 
 [对照测试](tests/compilers.ps1)会用 `./build.ps1 measure` 生成独立的 `build/XMediaBar.Metrics.exe`。两种构建都运行隐藏交互和全量渲染，检查 XTS 堆分配并逐张对比 PNG。可用 `./build.ps1 build -WholeProgram` 单独构建整程序版本。
 
-`test` 使用自写的文字、图像、模拟接口和临时文件。`integration` 需要可交互 Windows 桌面，会短暂发布自建静音媒体会话。打包输出在 `dist`，包含 ZIP、当前用户 MSI、摘要和本地更新清单。不会安装应用或替换正在运行的副本。
+`test` 使用自写的文字、图像、模拟接口和临时密钥。普通构建和测试无需发布权限。`integration` 需要可交互 Windows 桌面，会短暂发布自建静音媒体会话。
 
 ### 更新源与校验
 
 默认构建使用 `-UpdateBase github`，匿名读取 [polaurs/xmediabar 的发布记录](https://github.com/polaurs/xmediabar/releases)。预发布版从最近 30 条发布中按版本号选取同渠道或更稳定的版本。正式版只查询 GitHub 标记的最新正式版。公开标签格式为 `v主版本.次版本.补丁版本`，可附加 `-dev` 或 `-beta`，有后缀的版本需标记为预发布。相同数字下的顺序为开发版、Beta、正式版。
 
-发布时请同时附上打包生成的 MSI、ZIP、`XMediaBar-win-x64.json` 和 `SHA256SUMS.txt`。程序会核对 GitHub 资产信息与 JSON 清单，并按发布文件 ID 下载用户选择的文件。只接受校验一致的包。启动升级还要求 MSI 和当前程序通过 Windows 的同证书信任检查。检查和下载都不附带用户账号、曲目或诊断数据。
+程序先用[内置公钥](resources/update-p256.pub)验证 `XMediaBar-win-x64.json.sig` 对 JSON 原始字节的签名，再核对 GitHub 附件信息，按文件 ID 下载你选择的包。文件名、大小和 SHA-256 必须与签名清单一致。MSI 还需匹配产品名、升级码和版本。若当前程序带有 Windows 代码签名，MSI 还需通过相同受信任证书的检查。检查和下载都不附带用户账号、曲目或诊断数据。
+
+**离线核验**　将同一版的 JSON、`.json.sig` 和 MSI 或 ZIP 放入同一目录，在应用里点「选择本地清单」并选择 JSON。优先核对 MSI。若要同时验证两个包，可从可信源码目录执行以下命令，按需替换路径和版本。
+
+```powershell
+./tools/Verify-Release.ps1 -Directory ./dist/releases/v0.1.17-beta -Version 0.1.17-beta
+```
+
+**维护者打包**　在持有发布密钥的 Windows 账户下执行 `./build.ps1 package -Rebuild`。上传 `dist` 里的 MSI、ZIP、`XMediaBar-win-x64.json`、`XMediaBar-win-x64.json.sig` 和 `SHA256SUMS.txt`。保留 JSON 原始字节，签名之后请勿再修改包或换行符。打包只验证文件和升级条件，不会执行安装。[签名格式与密钥保管](docs/update-signing.md)
 
 构建时可用 `-UpdateBase ''` 仅保留本地文件校验，或用 `-UpdateBase 'https://downloads.example.org/xmediabar'` 指定直接提供清单和包的 HTTPS 目录。常规测试使用内存里的模拟发布信息。单独运行 [GitHub 联网测试](tests/github_live.ps1) 才会访问真实发布，下载测试不会执行下载的文件。
 
 ```powershell
 ./tests/github_live.ps1 -Run
-./tests/github_live.ps1 -Run -RunningVersion 0.1.12-dev -Download
+./tests/github_live.ps1 -Run -RunningVersion 0.1.16-beta -Download
 ```
 
 ## 代码位置
