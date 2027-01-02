@@ -191,11 +191,12 @@ void App::render_setup() {
         prefs.set(L"updateAuto",0);
         if(frame==77 || frame==78) {
             auto& r=updateInfo.release;
-            r.version=L"0.1.18-beta";r.newer=true;
-            r.msi={L"XMediaBar-0.1.18-beta-win-x64.msi",wstring(64,L'0'),1138688};
-            r.zip={L"XMediaBar-0.1.18-beta-win-x64.zip",wstring(64,L'0'),1113046};
+            r.version=L"0.1.20-beta";r.newer=true;
+            auto base=L"XMediaBar-"+r.version+L"-win-x64";
+            r.msi={base+L".msi",wstring(64,L'0'),1138688};
+            r.zip={base+L".zip",wstring(64,L'0'),1113046};
             updateInfo.remote=true;
-            updateInfo.message=L"发现新版本 0.1.18-beta  ·  更新签名已验证";
+            updateInfo.message=L"发现新版本 "+r.version+L"  ·  更新签名已验证";
             if(frame==78) {
                 prefs.set(L"theme",2);
                 updateInfo.file=r.msi.name;

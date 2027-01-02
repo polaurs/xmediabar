@@ -90,7 +90,8 @@ void App::island_tick() {
     }
     if(v.over && !floatAway)islandHover=now+320;
     bool expand=prefs.get(L"islandAlways") || v.holding || now<islandHover || now<islandUntil ||
-                (views[Panel].visible && flyoutOrigin==Float) || now<volumeEnd;
+                (views[Panel].visible && flyoutOrigin==Float) ||
+                (views[Quick].visible && quickOrigin==Float) || now<volumeEnd;
     auto delta=islandTick && now>=islandTick?min<Tick>(now-islandTick,90):0;
     islandTick=now;
     if(v.dragging)return;

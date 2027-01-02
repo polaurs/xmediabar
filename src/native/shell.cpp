@@ -198,9 +198,18 @@ void App::quick_layout() {
     auto& source=views[quickOrigin];
     if(!source.visible || sleeping){activate(Quick,false);return;}
     auto const& d=display(screen_at(quickPoint,prefs.get(L"monitor")));
-    const float z=min({d.dpi/96.f,width(d.work)/368.f,height(d.work)/452.f});
+    // The pointer may already be over a button when the hover animation
+    // finishes. Reserve the expanded island's space from the first frame
+    // so resizing its topmost window cannot cover the first menu row.
+    auto r=source.rect;
+    int available=height(d.work);
+    if(quickOrigin==Float && get(L"mode")==1) {
+        r=centered_bar(d,1,capsule_width(Float),prefs.get(L"islandTop"),1.f);
+        const int room=max(r.top-d.work.top,d.work.bottom-r.bottom);
+        if(room>0)available=room;
+    }
+    const float z=min({d.dpi/96.f,width(d.work)/368.f,available/452.f});
     const int w=px(352,z),h=px(436,z),gap=px(7,z);
-    const auto& r=source.rect;
     int x=quickPoint.x-w/2;
     int y=r.top-gap-h;
     if(y<d.work.top && d.work.bottom-r.bottom>r.top-d.work.top)y=r.bottom+gap;
@@ -493,6 +502,10 @@ LRESULT App::message(int index,UINT msg,WPARAM wp,LPARAM lp,HWND sender) {
             if(capsulePress.origin==index){end_capsule({},true);return 0;}
             if(v.holding){v.holding=false;v.dragging=false;draftSeek=-1;needLayout=true;}
             break;
+        // This host consumes both button-up messages. Own the downs too:
+        // forwarding only the downs makes the XTS window capture the mouse
+        // without ever seeing a release, even after Quick has taken focus.
+        case WM_RBUTTONDOWN:case WM_MBUTTONDOWN:return 0;
         case WM_RBUTTONUP:{
             if(wp&MK_SHIFT){post(L"settings",index==Float?9:0,index);return 0;}
             POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}; ClientToScreen(h,&p);

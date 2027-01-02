@@ -71,9 +71,11 @@ void App::exercise_step() {
     auto& panel=views[Panel];
     auto& pill=views[Bar];
     auto& quick=views[Quick];
-    auto rightClick=[&](int index){
+    auto rightClick=[&](int index,WPARAM keys=0){
         auto& v=views[index];
-        SendMessageW(v.window,WM_RBUTTONUP,0,MAKELPARAM(width(v.rect)/2,height(v.rect)/2));
+        auto center=MAKELPARAM(width(v.rect)/2,height(v.rect)/2);
+        SendMessageW(v.window,WM_RBUTTONDOWN,keys|MK_RBUTTON,center);
+        SendMessageW(v.window,WM_RBUTTONUP,keys,center);
     };
     auto through=[&](int i){return (GetWindowLongPtrW(views[i].window,GWL_EXSTYLE)&WS_EX_TRANSPARENT)!=0;};
     switch(frameNo) {
@@ -367,7 +369,7 @@ void App::exercise_step() {
             click(Settings,L"range",18,0.5f);break;
         case 171:require(width(floating.rect)==85 && height(floating.rect)==85,"orb size");click(Float,L"panel");break;
         case 172:require(panel.visible && flyoutOrigin==Float,"orb opens playback panel");
-            click(Panel,L"close");SendMessageW(floating.window,WM_RBUTTONUP,MK_SHIFT,0);break;
+            click(Panel,L"close");rightClick(Float,MK_SHIFT);break;
         case 173:require(page==9 && !subPage,"shift right click opens placement settings");
             click(Settings,L"subPage",4);break;
         case 174:click(Settings,L"deck",-10000);break;
@@ -465,7 +467,8 @@ void App::exercise_step() {
             for(auto field:{L"trayClick",L"plainWheel",L"shiftWheel",L"middleClick",L"dragBack",L"holdDrag",L"dragFocus"})
                 click(Settings,field,-10000);
             break;
-        case 232:wheel(Bar,1);wheel(Bar,1,MK_SHIFT);SendMessageW(views[Bar].window,WM_MBUTTONUP,0,0);
+        case 232:wheel(Bar,1);wheel(Bar,1,MK_SHIFT);
+            SendMessageW(pill.window,WM_MBUTTONDOWN,MK_MBUTTON,0);SendMessageW(pill.window,WM_MBUTTONUP,0,0);
             require(actions.empty() && !get(L"trayClick") && !get(L"dragBack") && !get(L"holdDrag") && !get(L"dragFocus"),
                 "independent gesture switches");
             set(L"barLock",0);set(L"floatLock",0);set(L"floatAvoid",0);set(L"floatScreen",0);
@@ -778,6 +781,91 @@ void App::exercise_step() {
             click(Settings,L"cloudQueue",-10000);break;
         case 342:
             require(get(L"cloudQueue") && !prefs.options().cloudQueue,"demo never reads the real playlist");
+            activate(Settings,false);activate(Panel,false);
+            set(L"floatScreen",1);set(L"motion",1);set(L"islandAlways",0);set(L"edgeGlow",0);
+            choose_mode(1);leave(Float);islandHover=islandUntil=volumeEnd=0;layout(false);
+            // Fast right-click before the expand animation even starts.
+            rightClick(Float);quick.initial=quick.rect;tickIsland();break;
+        case 343:
+        case 344:
+        case 345:
+            require(quick.visible && menuOpen && EqualRect(&quick.initial,&quick.rect),"stationary island shortcut during expansion");
+            if(frameNo<345){tickIsland();break;}
+            require(islandOpen==1 && quick.rect.top>floating.rect.bottom,"island stays open under its menu");
+            click(Quick,L"edgeGlow",-10000);break;
+        case 346:{
+            require(quick.visible && get(L"edgeGlow"),"island live toggle");
+            // Hover expires between button down and up. Release at the
+            // original screen point even if the layout changes underneath.
+            auto target=std::find_if(quick.hits.begin(),quick.hits.end(),[](auto const& h){return h.action==L"panel";});
+            if(target==quick.hits.end()){require(false,"island panel target");break;}
+            auto hit=target->rect;
+            auto p=MAKELPARAM((hit.left+hit.right)/2,(hit.top+hit.bottom)/2);
+            SendMessageW(quick.window,WM_MOUSEMOVE,0,p);
+            SendMessageW(quick.window,WM_LBUTTONDOWN,MK_LBUTTON,p);
+            leave(Float);islandHover=islandUntil=volumeEnd=0;tickIsland();break;
+        }
+        case 347:
+        case 348:
+        case 349:{
+            require(quick.holding && quick.visible && EqualRect(&quick.initial,&quick.rect),"stationary menu while pressed");
+            if(frameNo<349){tickIsland();break;}
+            auto p=quick.down;ScreenToClient(quick.window,&p);
+            SendMessageW(quick.window,WM_LBUTTONUP,0,MAKELPARAM(p.x,p.y));break;
+        }
+        case 350:
+            require(!quick.visible && !menuOpen && panel.visible && flyoutOrigin==Float,"island shortcut opens the music panel");
+            activate(Panel,false);rightClick(Float);leave(Float);islandHover=islandUntil=0;
+            set(L"motion",0);break;
+        case 351:
+            require(quick.visible && islandOpen==1 && quick.rect.top>floating.rect.bottom,"no motion keeps island menu stable");
+            key(Quick,VK_ESCAPE);break;
+        case 352:
+            require(!quick.visible && !menuOpen && !islandOpen,"escape restores normal island collapse");
+            rightClick(Bar);break;
+        case 353:
+            require(quick.visible && quickOrigin==Bar && !islandOpen,"taskbar menu does not pin the island");
+            key(Quick,VK_ESCAPE);
+            // Primary screen, both capsules, short work area and a normal
+            // hover. Keep the top row clickable when the island grows.
+            screens[0].work.bottom=520;
+            set(L"floatScreen",0);set(L"floatHideBar",0);set(L"motion",1);set(L"fitFloat",1);
+            set(L"islandTop",12);layout(false);
+            SendMessageW(floating.window,WM_MOUSEMOVE,0,MAKELPARAM(32,18));
+            rightClick(Float);leave(Float);quick.initial=quick.rect;tickIsland();break;
+        case 354:
+        case 355:
+        case 356:
+            require(floating.visible && pill.visible && quick.visible && EqualRect(&quick.initial,&quick.rect),
+                    "short screen and two capsules keep the island menu stationary");
+            if(frameNo<356){tickIsland();break;}
+            require(islandOpen==1 && quick.rect.top>=floating.rect.bottom && quick.rect.bottom<=screens[0].work.bottom,
+                    "no overlap with expanded island on a short screen");
+            click(Quick,L"fitFloat",-10000);click(Quick,L"edgeGlow",-10000);break;
+        case 357:
+            require(!get(L"fitFloat") && !get(L"edgeGlow") && quick.visible && EqualRect(&quick.initial,&quick.rect),
+                    "two island live controls on a short screen");
+            set(L"barHeart",0);set(L"barGlass",1);
+            click(Quick,L"finish",0);click(Quick,L"barHeart",-10000);break;
+        case 358:
+            require(quick.visible && !get(L"barGlass") && get(L"barHeart"),"island transparent finish and heart");
+            click(Quick,L"finish",1);break;
+        case 359:
+        case 360:
+        case 361:
+            require(quick.visible && get(L"barGlass") && get(L"barFinish")==frameNo-358 &&
+                    EqualRect(&quick.initial,&quick.rect),"island live material change");
+            if(frameNo<361){click(Quick,L"finish",frameNo-357);break;}
+            click(Quick,L"studio",7);break;
+        case 362:
+            require(!quick.visible && !menuOpen && views[Settings].visible && !page && subPage==7,
+                    "appearance from the island menu");
+            activate(Settings,false);rightClick(Float);break;
+        case 363:
+            require(quick.visible && menuOpen && quickOrigin==Float,"reopen island menu after settings");
+            click(Quick,L"mode",2);break;
+        case 364:
+            require(get(L"mode")==2 && !quick.visible && !menuOpen,"switch island to lower mode");
             require(prefs.temporary && demo && quiet && !tray.hWnd && !hotkeys && !single,"external effects");
             if(run)std::printf("XMediaBar %d hidden UI steps passed (%d windows, 2 simulated displays, 100/150%% DPI)\n",frameNo,ViewCount);
             run=false;break;
