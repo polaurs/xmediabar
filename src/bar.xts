@@ -6,6 +6,7 @@ import * as b from "./host";
 import * as u from "./ui";
 import * as lyric from "./lyric_view";
 import * as control from "./controls";
+import * as fx from "./capsule_fx";
 
 // Water rings stay inside the pill so transparent corners remain click-through.
 fn water(p: u.Ui): void {
@@ -49,7 +50,7 @@ fn words(p: u.Ui, x: f32, w: f32, compact: boolean): void {
     u.moving(p, b.str("notice"), x, 0, w, height, 13, 0, p.accent, 1);
     return;
   }
-  if (!compact && b.flag("twoLines") && height >= 35 && w > 105) {
+  if (!compact && b.flag("twoLines") && height >= 35 && w > 56) {
     const size = u.min(height * 0.35, 13.3 * scale);
     const subSize = u.min(height * 0.32, 11.3 * scale);
     if (hasLine && b.get("barSecond") == 1) {
@@ -111,7 +112,7 @@ fn art(p: u.Ui, x: f32, d: f32): void {
   else { tap(p, "barTapArt", x, d); }
 }
 
-fn mask(p: u.Ui, compact: boolean): i32 {
+fn mask(p: u.Ui, compact: boolean, measuring: boolean): i32 {
   if (compact) {
     if (b.flag("gameControls") && b.flag("selected") && b.flag("barButtons")) { return 10; }
     return 2;
@@ -119,15 +120,56 @@ fn mask(p: u.Ui, compact: boolean): i32 {
   let value: i32 = 0;
   const game = p.id == 5;
   const controls = (!game || b.flag("gameControls")) && b.flag("selected") &&
-    (!b.flag("hoverButtons") || b.at("over", p.id) != 0 || game);
+    (measuring || !b.flag("hoverButtons") || b.at("over", p.id) != 0 || game);
   if (b.flag("barCover")) { value = value | 1; }
   if (b.flag("barText")) { value = value | 2; }
   if (b.flag("barSpectrum") && b.flag("capturing")) { value = value | 4; }
-  if (controls && b.flag("barButtons") && p.w > 179) { value = value | 8; }
+  if (controls && b.flag("barButtons") && (measuring || p.w > 179 || !b.flag("barText"))) { value = value | 8; }
   if (controls && b.flag("barHeart")) { value = value | 16; }
   if (controls && b.flag("barVolume")) { value = value | 32; }
   if (controls && b.flag("barDevice")) { value = value | 64; }
   return value;
+}
+
+// Match the same DirectWrite face and sizes as words(). Translation and
+// next-line text may use some extra room, but a long title must not pin
+// every lyric to the same width.
+export fn preferred(p: u.Ui): f32 {
+  const flags = mask(p, false, true);
+  const scale = (b.get("fontScale") as f32) / 100;
+  const hasLine = b.flag("taskLyrics") && b.str("line").length > 0;
+  const two = b.flag("twoLines") && p.h >= 35;
+  let measured: f32 = 0;
+  if (hasLine) {
+    let size = u.min(p.h * 0.5, 14 * scale);
+    let style = styleOf(1);
+    let extra: f32 = 0;
+    if (two) {
+      const subSize = u.min(p.h * 0.32, 11.3 * scale);
+      const second = lyric.secondary(0, false);
+      if (b.get("barSecond") == 1) {
+        size = u.min(p.h * 0.35, 13.3 * scale);
+        extra = g.measure(p.c, b.text("line", 1), subSize, styleOf(0) | 64);
+      } else if (b.get("barSecond") == 0 && second.length > 0) {
+        size = u.min(p.h * 0.35, 13.3 * scale);
+        extra = g.measure(p.c, second, subSize, 64);
+      } else {
+        size = subSize;
+        style = styleOf(0);
+        extra = g.measure(p.c, u.title(), u.min(p.h * 0.35, 13.3) * (b.get("captionScale") as f32) / 100, 65);
+      }
+    }
+    const line = g.measure(p.c, b.str("line"), size, style | 64);
+    measured = u.max(line, u.min(extra, line + 38));
+  } else {
+    let size = u.min(p.h * 0.5, 14);
+    let height = p.h;
+    if (two) { size = u.min(p.h * 0.35, 13.3); height = p.h * 0.51; }
+    const k = (b.get("captionScale") as f32) / 100;
+    measured = g.measure(p.c, u.title(), u.min(size * k, height * 0.76), 65);
+    if (two) { measured = u.max(measured, g.measure(p.c, u.artist(), u.min(u.min(p.h * 0.32, 11.3) * k, p.h * 0.3648), 64)); }
+  }
+  return layout.preferred(p.h, b.get("barArtSize"), flags, measured);
 }
 
 fn element(p: u.Ui, kind: i32, x: f32, w: f32, compact: boolean): void {
@@ -141,7 +183,7 @@ fn element(p: u.Ui, kind: i32, x: f32, w: f32, compact: boolean): void {
     }
     case 2: {
       tap(p, "barTapBands", x, w);
-      u.spectrum(p, x + 2, center, w - 4, p.h * 0.66, 9, 0.97);
+      fx.meter(p, x + 2, center, w - 4, p.h * 0.59, b.get("waveStyle"), 0.97, false);
     }
     case 3: { control.small(p, mid, center, w / 3); }
     case 4: {
@@ -168,12 +210,11 @@ export fn draw(p: u.Ui): void {
   }
   let radius = center;
   if (!game && b.flag("barShape")) { radius = 11; }
-  if (b.flag("barGlass") || game) {
+  if (game) {
     g.gradient(p.c, 0, 0, p.w, p.h, radius, shell, p.base, opacity, false);
     g.rect(p.c, 0.5, 0.5, p.w - 1, p.h - 1, radius, 1, p.ink, 0.12);
   } else {
-    // Keep hit testing on the spaces between letters with an almost clear fill.
-    g.rect(p.c, 0, 0, p.w, p.h, radius, 0, p.base, 0.009);
+    fx.surface(p, 0, 0, p.w, p.h, radius, fx.material(), opacity);
   }
   tap(p, "barTapGap", 0, p.w);
   if (p.w < 86 || (p.id == 0 && b.flag("vertical"))) {
@@ -183,7 +224,7 @@ export fn draw(p: u.Ui): void {
     return;
   }
   if (b.flag("volumeShown")) { water(p); return; }
-  const plan = layout.arrange(p.w, p.h, b.get("barArtSize"), mask(p, compact));
+  const plan = layout.arrange(p.w, p.h, b.get("barArtSize"), mask(p, compact, false));
   let x = plan.inset;
   for (let index: i32 = 0; index < 7; index++) {
     const kind = b.at("component", index);

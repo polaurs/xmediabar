@@ -69,7 +69,7 @@ export fn make(id: i32, c: g.Canvas): Ui {
     accent = ink;
   }
   let art = false;
-  if ((id != 4 || (b.get("page") == 0 && b.get("subPage") == 2)) && b.flag("hasTrack")) { art = b.artwork(c); }
+  if ((id != 4 || (b.get("page") == 0 && (b.get("subPage") == 2 || b.get("subPage") >= 7))) && b.flag("hasTrack")) { art = b.artwork(c); }
   const dim = mix(base, ink, 0.65);
   return { c, id, w, h, t, ink, dim, base, tone, accent, light, art };
 }

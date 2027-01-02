@@ -22,6 +22,14 @@ struct Lyrics {
     bool timed=true, syllables=false;
     wstring source,identity;
     int index(int clock) const;
+    int cycle_cue() const { return timed && lines.size()>=4?lines.back().start:0; }
+    // A long outro is possible. Stop presenting the final line as current
+    // when the local clock is far outside the document, but never invent a
+    // duration from it. Browsing and explicit alignment remain available.
+    bool past_local_lyrics(Track const& track,int ms) const {
+        return !track.duration && track.can_align() && track.player==L"网易云音乐" &&
+            cycle_cue()>0 && int64_t(ms)>=int64_t(cycle_cue())+45000 && ms>=lines.back().end;
+    }
     Cue const* at(int row) const { return row>=0 && size_t(row)<lines.size() ? &lines[row] : nullptr; }
 };
 Lyrics parse_lyrics(wstring_view text, int duration);

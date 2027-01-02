@@ -12,7 +12,8 @@ using namespace mb;
 using Microsoft::WRL::ComPtr;
 static DWORD childPid=0;
 namespace mb {
-wstring process_name(DWORD pid) {return pid && pid==childPid?L"xmb-audio-fixture.exe":L"";}
+// Only the process this test created is visible to the mixer.
+wstring process_name(DWORD pid) {return pid && pid==childPid?L"cloudmusic.exe":L"";}
 }
 
 namespace {
@@ -24,13 +25,13 @@ struct Handle {
     Handle(Handle const&)=delete;
 };
 struct Signals {
-    Handle started,volume,muted,restored,finish;
+    Handle started,volume,muted,restored,cycle,finish;
     explicit Signals(wstring const& unique) {
         auto make=[&](PCWSTR suffix){return CreateEventW(nullptr,TRUE,FALSE,(L"Local\\XMediaBarAudio."+unique+suffix).c_str());};
         started.h=make(L"Started");volume.h=make(L"Volume");muted.h=make(L"Muted");
-        restored.h=make(L"Restored");finish.h=make(L"Finish");
+        restored.h=make(L"Restored");cycle.h=make(L"Cycle");finish.h=make(L"Finish");
     }
-    explicit operator bool() const {return started.h && volume.h && muted.h && restored.h && finish.h;}
+    explicit operator bool() const {return started.h && volume.h && muted.h && restored.h && cycle.h && finish.h;}
 };
 #define REQUIRE(x) do {auto code=(x);if(FAILED(code)){std::fprintf(stderr,"Silent renderer at line %d: %08x\n",__LINE__,unsigned(code));return 3;}}while(0)
 int publish(PCWSTR name) {
@@ -65,6 +66,9 @@ int publish(PCWSTR name) {
         if(std::abs(v-0.37f)<0.005f) {changed=true;SetEvent(signals.volume.h);}
         if(changed && muted)SetEvent(signals.muted.h);
         if(changed && !muted && std::abs(v-0.50f)<0.005f)SetEvent(signals.restored.h);
+        if(WaitForSingleObject(signals.cycle.h,0)==WAIT_OBJECT_0) {
+            ResetEvent(signals.cycle.h);REQUIRE(client->Stop());Sleep(180);REQUIRE(client->Start());
+        }
     }
     REQUIRE(client->Stop());
     return 0;
@@ -72,7 +76,7 @@ int publish(PCWSTR name) {
 int verify(Signals& signals) {
     if(WaitForSingleObject(signals.started.h,4000)!=WAIT_OBJECT_0)return 11;
     AudioService service;
-    service.watch(L"xmb-audio-fixture.exe",0,true);
+    service.watch(L"cloudmusic.exe",0,true,true);
     auto until=[&](auto predicate,int ms=3000) {
         auto timeout=ticks()+ms;
         do {
@@ -85,6 +89,12 @@ int verify(Signals& signals) {
     if(!until([](auto const& s){return s.selected==0 && s.sessions.size()==1 && s.sessions[0].pid==childPid &&
         s.sessions[0].active && !s.sessions[0].muted && s.sessions[0].volume==50;},4000))return 12;
     auto key=service.read().sessions[0].key;
+    auto initial=service.read();
+    if(!initial.pulse.session || initial.pulse.resumed || initial.capturing || initial.packets)return 20;
+    SetEvent(signals.cycle.h);
+    if(!until([&](auto const& s){return !s.capturing && !s.packets && s.pulse.session==initial.pulse.session &&
+        s.pulse.resumed>initial.pulse.session && s.pulse.brief;}))return 21;
+    std::puts("Own silent session: inactive/active notification received without a capture stream.");
     service.queue({AudioCommand::Set,L"expired-test-key",1});
     if(!until([](auto const& s){return s.notified && s.selected==0 && s.sessions[0].volume==50;}))return 13;
     service.queue({AudioCommand::Adjust,key,-13});
@@ -94,11 +104,11 @@ int verify(Signals& signals) {
     service.queue({AudioCommand::Set,key,50});service.queue({AudioCommand::Mute,key,0});
     if(WaitForSingleObject(signals.restored.h,1800)!=WAIT_OBJECT_0)return 16;
     std::puts("WASAPI silent child: match, expired-key guard, 50 -> 37, mute, restore 50/unmute acknowledged by child");
-    service.watch(L"xmb-audio-fixture.exe",1,false);
+    service.watch(L"cloudmusic.exe",1,false);
     auto captured=until([](auto const& s){return s.capturing && s.packets>=5;},3400);
     auto sample=service.read();
     std::printf("Process-only loopback: active=%d packets=%llu\n",sample.capturing,sample.packets);
-    if(!captured)return 17;
+    if(!captured || sample.pulse.session || sample.pulse.resumed)return 17;
     if(std::any_of(sample.bands.begin(),sample.bands.end(),[](float x){return !std::isfinite(x) || x>0.001f;}))return 18;
     service.watch({},0,false);
     if(!until([](auto const& s){return !s.capturing && s.sessions.empty() && !s.packets && s.selected==-1;}))return 19;

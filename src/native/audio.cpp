@@ -16,6 +16,7 @@ namespace {
 struct EndpointSession {
     SessionVolume session;
     ComPtr<ISimpleAudioVolume> control;
+    ComPtr<IAudioSessionControl> events;
 };
 wstring device_id(IMMDevice* device) {
     LPWSTR value=nullptr;
@@ -85,7 +86,7 @@ int collect(IMMDeviceEnumerator* mm, vector<EndpointSession>& out, vector<Device
             auto title=describe(exe).name;
             if (count>1) title+=L" · "+label;
             SessionVolume s{key,exe,title,pid,int(std::round(clamp(level,0.f,1.f)*100)),!!muted,playing};
-            out.push_back({s,volume});
+            out.push_back({s,volume,base});
         }
     }
     return selected;
@@ -122,6 +123,76 @@ bool choose_device(IMMDeviceEnumerator* mm,wstring const& id) {
     }
     return true;
 }
+
+// Only state transitions on the selected player's render session. This never
+// starts a loopback stream and works with the spectrum disabled.
+class ActivitySink final : public Microsoft::WRL::RuntimeClass<
+    Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,IAudioSessionEvents> {
+    std::atomic<Tick> idle{0};
+public:
+    const Tick since=ticks();
+    shared_ptr<Wake> wake;
+    std::atomic<Tick> resumed{0},briefResume{0};
+    HRESULT STDMETHODCALLTYPE OnStateChanged(AudioSessionState state) override {
+        const Tick now=ticks();
+        if(state==AudioSessionStateInactive)idle=now;
+        else {
+            auto start=idle.exchange(0);
+            if(state==AudioSessionStateActive && start && now>=start+15 && now-start<=1600) {
+                // Only two brief interruptions qualify for early phase
+                // recovery. Longer gaps require a second complete period.
+                briefResume=now-start<=450?now:0;
+                resumed=now;
+                // Publish before a following pause can retire the observer.
+                // No waits, locks or audio API calls in the callback.
+                wake->reasons.fetch_or(1);
+                wake->cv.notify_one();
+            }
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnSessionDisconnected(AudioSessionDisconnectReason) override {
+        idle=0;briefResume=0;resumed=0;return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDisplayNameChanged(LPCWSTR,LPCGUID) override {return S_OK;}
+    HRESULT STDMETHODCALLTYPE OnIconPathChanged(LPCWSTR,LPCGUID) override {return S_OK;}
+    HRESULT STDMETHODCALLTYPE OnSimpleVolumeChanged(float,BOOL,LPCGUID) override {return S_OK;}
+    HRESULT STDMETHODCALLTYPE OnChannelVolumeChanged(DWORD,float[],DWORD,LPCGUID) override {return S_OK;}
+    HRESULT STDMETHODCALLTYPE OnGroupingParamChanged(LPCGUID,LPCGUID) override {return S_OK;}
+};
+class ActivityMonitor {
+    shared_ptr<Wake> wake;
+    wstring key;
+    ComPtr<IAudioSessionControl> session;
+    ComPtr<ActivitySink> sink;
+public:
+    explicit ActivityMonitor(shared_ptr<Wake> signal):wake(std::move(signal)){}
+    ~ActivityMonitor(){close();}
+    void close() {
+        if(session && sink)session->UnregisterAudioSessionNotification(sink.Get());
+        session.Reset();sink.Reset();key.clear();
+    }
+    void watch(vector<EndpointSession> const& items,int index) {
+        if(index<0 || items[index].session.app!=L"cloudmusic.exe" ||
+           std::count_if(items.begin(),items.end(),[](auto const& item){
+               return item.session.app==L"cloudmusic.exe" && item.session.active;
+           })>1) {close();return;}
+        auto const& item=items[index];
+        if(item.session.key==key)return;
+        close();
+        if(!item.session.active)return;
+        auto listener=Microsoft::WRL::Make<ActivitySink>();
+        if(!listener)return;
+        listener->wake=wake;
+        if(FAILED(item.events->RegisterAudioSessionNotification(listener.Get())))return;
+        session=item.events;sink=std::move(listener);key=item.session.key;
+    }
+    ActivityPulse latest() const {
+        if(!sink)return {};
+        auto at=sink->resumed.load();
+        return {sink->since,at,at && sink->briefResume.load()==at};
+    }
+};
 
 class TapCallback final : public Microsoft::WRL::RuntimeClass<
     Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
@@ -226,41 +297,46 @@ struct AudioService::Worker {
     AudioState state;
     wstring selectedApp;
     int spectrum=0;
-    bool mixer=false;
+    bool mixer=false,clock=false;
     std::deque<AudioCommand> commands;
     void run() {
         Apartment apartment;
         ComPtr<IMMDeviceEnumerator> mm;
         if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&mm))))return;
         Tap tap;
+        ActivityMonitor monitor(wake);
         Bands bars{};
         vector<EndpointSession> sessions;
         vector<Device> devices;
         DWORD tapped=0;
         int selected=-1,mode=0;
-        bool inspecting=false;
+        bool inspecting=false,monitoring=false;
         wstring target,output;
         Tick rescan=0,retry=0;
         while(!wake->stop) {
             std::deque<AudioCommand> pending;
-            int requested;bool inspect;wstring app;
+            int requested;bool inspect,observe;wstring app;
             {
                 std::lock_guard lock(mutex);
                 pending.swap(commands);requested=spectrum;inspect=mixer;app=selectedApp;
+                observe=clock;
             }
             if(!inspect && app.empty() && requested==0 && pending.empty()) {
+                monitor.close();monitoring=false;
                 tap.close();sessions.clear();devices.clear();target.clear();output.clear();
                 bars.fill(0);selected=-1;mode=0;tapped=0;rescan=0;inspecting=false;
                 { std::lock_guard lock(mutex);state={}; }
                 wake->wait(15000);
                 continue;
             }
-            bool refresh=target!=app || inspecting!=inspect || !pending.empty() || ticks()>=rescan;
+            bool refresh=target!=app || inspecting!=inspect || monitoring!=observe || !pending.empty() || ticks()>=rescan;
             if(refresh) {
                 inspecting=inspect;
                 target=app;
                 devices.clear();sessions.clear();
                 selected=collect(mm.Get(),sessions,devices,app);
+                monitoring=observe;
+                monitor.watch(sessions,monitoring?selected:-1);
                 rescan=ticks()+(inspect?550:app.empty()?6500:1800);
                 auto prev=output;
                 output.clear();
@@ -301,6 +377,7 @@ struct AudioService::Worker {
                 state.capturing=tap.active();
                 state.packets=tap.packets();
                 state.bands=bars;
+                state.pulse=monitor.latest();
                 if(refresh) {
                     state.target=app;state.devices=devices;state.selected=selected;state.sessions.clear();
                     for(auto const& s:sessions)state.sessions.push_back(s.session);
@@ -312,12 +389,12 @@ struct AudioService::Worker {
 };
 AudioService::AudioService():worker(std::make_unique<Worker>()){}
 AudioService::~AudioService(){close();}
-void AudioService::watch(wstring const& app,int mode,bool mixer) {
+void AudioService::watch(wstring const& app,int mode,bool mixer,bool clock) {
     if(!worker->thread.joinable() && !mixer && app.empty() && !mode)return;
     if(!worker->thread.joinable())worker->thread=std::thread([p=worker.get()]{p->run();});
     std::lock_guard lock(worker->mutex);
-    if(worker->selectedApp==app && worker->spectrum==mode && worker->mixer==mixer)return;
-    worker->selectedApp=app;worker->spectrum=mode;worker->mixer=mixer;
+    if(worker->selectedApp==app && worker->spectrum==mode && worker->mixer==mixer && worker->clock==clock)return;
+    worker->selectedApp=app;worker->spectrum=mode;worker->mixer=mixer;worker->clock=clock;
     worker->wake->signal();
 }
 void AudioService::queue(AudioCommand c) {

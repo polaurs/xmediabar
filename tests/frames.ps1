@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][datetime]$Since,[string]$Folder='build/shots')
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 $shots = @(Get-ChildItem -LiteralPath $Folder -Filter '*.png' | Where-Object LastWriteTimeUtc -ge $Since)
-if ($shots.Count -ne 162) { throw "Expected 162 new images, got $($shots.Count)" }
+if ($shots.Count -ne 190) { throw "Expected 190 new images, got $($shots.Count)" }
 $scenes = @($shots | Where-Object Name -Like 'scene-*')
 if ($scenes.Count -ne 29 -or @($scenes | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 29) {
     throw 'The 29 full-sized scenes must be different.'
@@ -28,8 +28,20 @@ $expected = @{
     '65-settings.png'='836x636'; '66-settings.png'='836x636'
     '67-settings.png'='1254x954'; '68-settings.png'='836x636'; '69-settings.png'='836x636'
     '70-panel.png'='630x831'; '71-panel.png'='630x831'; '72-settings.png'='1254x954'
-    '73-settings.png'='836x636'; '74-settings.png'='1254x954'; '75-panel.png'='420x554'
+    '73-settings.png'='836x636'; '74-settings.png'='1254x954'; '75-panel.png'='420x554'; '75-card.png'='376x478'
     '76-settings.png'='836x636'; '77-settings.png'='1254x954'; '78-settings.png'='1254x954'; '79-settings.png'='836x636'
+    '80-settings.png'='836x636'; '81-settings.png'='836x636'; '82-settings.png'='1254x954'; '83-settings.png'='1254x954'
+    '80-quick.png'='352x436'; '82-quick.png'='528x654'; '81-float.png'='405x72'; '83-float.png'='618x99'
+    '87-settings.png'='836x636'
+    '88-panel.png'='420x554'; '88-bar.png'='570x66'; '88-card.png'='376x478'
+    '89-panel.png'='630x831'; '90-panel.png'='420x554'; '90-bar.png'='570x66'
+    '91-settings.png'='1254x954'; '92-settings.png'='836x636'
+    '93-settings.png'='1254x954'; '94-settings.png'='836x636'
+}
+foreach ($n in 80..87) { $expected["$n-bar.png"]='570x66' }
+foreach ($series in @(@(80,81,82,83),@(81,84,85),@(81,86))) {
+    $hashes = @($series | ForEach-Object { (Get-FileHash (Join-Path $Folder "$_-bar.png")).Hash } | Sort-Object -Unique)
+    if ($hashes.Count -ne $series.Count) { throw 'Material, meter or edge animation comparison failed' }
 }
 $effects = @(54..61 | ForEach-Object { $expected["$_-focus.png"]='1140x696'; "$_-focus.png" })
 if (@($shots | Where-Object Name -In $effects | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 8) {

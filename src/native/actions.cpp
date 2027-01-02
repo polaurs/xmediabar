@@ -9,8 +9,65 @@ namespace {
 template<class T> bool has(vector<T> const& a,int index) {
     return index>=0 && index<int(a.size());
 }
+struct ClockInput {
+    int duration,position;
+    Tick confirmed=0;
+    bool canSetLength=false,hasManual=false,overdue=false;
+    std::optional<int> manualDuration{};
+};
+INT_PTR CALLBACK clock_dialog(HWND window,UINT message,WPARAM wp,LPARAM lp) {
+    if(message==WM_INITDIALOG) {
+        SetWindowLongPtrW(window,DWLP_USER,lp);
+        auto& input=*reinterpret_cast<ClockInput*>(lp);
+        auto status=input.overdue?wstring(L"进度未知，请参考播放器显示的时间"):L"打开时的估计进度  "+format_time(input.position);
+        if(input.duration)status+=L" / "+format_time(input.duration);
+        SetDlgItemTextW(window,1002,status.c_str());
+        SendDlgItemMessageW(window,1001,EM_SETLIMITTEXT,16,0);
+        SendDlgItemMessageW(window,1003,EM_SETLIMITTEXT,16,0);
+        if(!input.canSetLength) {
+            SetDlgItemTextW(window,1003,format_time(input.duration).c_str());
+            EnableWindow(GetDlgItem(window,1003),FALSE);
+            SetDlgItemTextW(window,1004,L"跟随播放器");
+        } else if(input.hasManual) {
+            auto text=format_time(input.duration);
+            if(auto part=input.duration%1000)text+=L"."+std::to_wstring(part+1000).substr(1);
+            SetDlgItemTextW(window,1003,text.c_str());
+            SetDlgItemTextW(window,1004,L"留空可取消手动时长");
+        }
+        SetFocus(GetDlgItem(window,1001));return FALSE;
+    }
+    if(message==WM_CLOSE || (message==WM_COMMAND && LOWORD(wp)==IDCANCEL)){
+        EndDialog(window,IDCANCEL);return TRUE;
+    }
+    if(message!=WM_COMMAND || LOWORD(wp)!=IDOK)return FALSE;
+    auto& input=*reinterpret_cast<ClockInput*>(GetWindowLongPtrW(window,DWLP_USER));
+    wchar_t text[18]{};
+    std::optional<int> length;
+    if(input.canSetLength) {
+        GetDlgItemTextW(window,1003,text,int(std::size(text)));
+        if(!trim(text).empty()) {
+            length=parse_alignment(text,0);
+            if(!length || *length<1000) {
+                SetDlgItemTextW(window,1002,L"请按 分:秒 输入总时长，或留空。");
+                SendDlgItemMessageW(window,1003,EM_SETSEL,0,-1);
+                SetFocus(GetDlgItem(window,1003));return TRUE;
+            }
+        } else if(input.hasManual)length=0;
+    }
+    GetDlgItemTextW(window,1001,text,int(std::size(text)));
+    if(auto value=parse_alignment(text,length.value_or(input.duration))){
+        input.manualDuration=length;
+        input.position=*value;input.confirmed=ticks();EndDialog(window,IDOK);
+    } else {
+        SetDlgItemTextW(window,1002,L"请按 分:秒 输入，不能超过或等于歌曲时长。");
+        SendDlgItemMessageW(window,1001,EM_SETSEL,0,-1);
+        SetFocus(GetDlgItem(window,1001));
+    }
+    return TRUE;
+}
 }
 void App::set(wstring_view key,int value) {
+    if(key==L"fitBar" || key==L"fitOverlay"){fit_target(key==L"fitBar"?Bar:Float,value);return;}
     if(key==L"page" || key==L"subPage" || key==L"searchOpen" || key==L"sourceOrder")cancel_tag_drag();
     if(key==L"dockFailed"){drop_dock(true);needLayout=true;return;}
     if(key==L"released") {
@@ -31,9 +88,11 @@ void App::set(wstring_view key,int value) {
     }
     else if(key==L"searchIndex")searchIndex=clamp(value,0,127);
     else if(key==L"subPage"){
-        subPage=clamp(value,0,page<=2?6:5);
+        subPage=clamp(value,0,page==0?8:page==1?7:page==2?6:5);
         if(page==8 && subPage==3)refresh_reports();
     }
+    else if(key==L"glassSample")glassSample=clamp(value,0,2);
+    else if(key==L"sampleLight")sampleLight=value!=0;
     else if(key==L"telemetry") {
         if(quiet || demo || !persist || prefs.root.empty()){toast(L"退出演示后可启用本地诊断");return;}
         if(!prefs.set(key,value==1))return;
@@ -82,13 +141,16 @@ void App::set(wstring_view key,int value) {
         }
         const bool priorityChange=key==L"sourceOrder" || key==L"preferPlayer";
         const int previousSetting=priorityChange?lyric_setting():0;
+        if(key==L"islandWidth" || key==L"lowerWidth" || key==L"floatWidth"){
+            if(prefs.set(L"fitFloat",0)){needLayout=true;invalidate();}
+        }
         if(!prefs.set(key,value))return;
         if(key==L"floatScreen"){prefs.set(L"floatX",-131072);prefs.set(L"floatY",-131072);}
         if(key==L"floatScreen" || key==L"orbSide"){prefs.set(L"orbX",-131072);prefs.set(L"orbY",-131072);}
         if(key==L"cardCorner"){prefs.set(L"cardX",-131072);prefs.set(L"cardY",-131072);}
         if(key==L"changeCard"){changeUntil=0;if(value)prefs.set(L"notify",0);}
         if(key==L"notify" && value){changeUntil=0;prefs.set(L"changeCard",0);}
-        if(key==L"other" || key==L"desktop" || key==L"beefweb" || key==L"lx") {
+        if(key==L"other" || key==L"desktop" || key==L"cloudQueue" || key==L"beefweb" || key==L"lx") {
             if(!demo)media.configure(prefs.options());
         }
         if(key==L"hotkeys")register_keys();
@@ -267,6 +329,7 @@ void App::command(wstring_view key,int value,int origin) {
         if(needLayout && !renderTest)layout(nextLayout==0);
         update_clock();return;
     }
+    if(key==L"quickMore"){context(origin,quickPoint);return;}
     if(key.starts_with(L"diag")) {diagnostic_action(key,value);return;}
     if(key==L"show") {
         if(value==Panel)flyoutOrigin=origin;
@@ -365,12 +428,28 @@ void App::command(wstring_view key,int value,int origin) {
             v.browseRow=next;v.browseUntil=now+5500;v.dirty=true;
         } else {plainRow=next;invalidate();}
     }
+    else if(key==L"alignClock") {
+        if(!get(L"canAlign") || inDialog || quiet || origin<0 || origin>=ViewCount)return;
+        ClockInput input{track.duration,position};
+        input.canSetLength=!track.reported_duration();
+        input.hasManual=track.durationSource==DurationSource::Manual;
+        input.overdue=waitingForClock;
+        auto source=track.source,id=identity;
+        inDialog=true;
+        auto answer=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(103),views[origin].window,
+                                    clock_dialog,reinterpret_cast<LPARAM>(&input));
+        inDialog=false;lastActivity=ticks();
+        if(answer==-1)toast(L"无法打开本地进度校准窗口");
+        if(answer!=IDOK)return;
+        media.queue({Control::AlignLyrics,input.position,source,id,input.confirmed,input.manualDuration});
+        for(auto& v:views)v.follow();
+    }
     else if(key==L"alignLyrics") {
         auto doc=document();
         if(!get(L"canAlign") || !doc || !doc->timed || !doc->at(value))return;
         int start=bounded_ms(int64_t(doc->at(value)->start)-doc->offset-lyric_offset());
         if(track.duration && start>=track.duration){toast(L"这句已超出歌曲时长");return;}
-        media.queue({Control::AlignLyrics,start,track.source,identity});
+        media.queue({Control::AlignLyrics,start,track.source,identity,ticks()});
         for(auto& v:views)v.follow();
     }
     else if(key==L"jump") {

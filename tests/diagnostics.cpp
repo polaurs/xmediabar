@@ -79,14 +79,18 @@ int main() try {
     CHECK(!r.report(Fault::LyricMismatch));
     t.title=L"PrivateTitle";t.localClock=true;t.repeat=0;t.repeatKnown=false;
     t.player=L"网易云音乐";
+    t.anchor=ClockAnchor::Joined;t.anchoredAt=now;t.uncertainStart=true;
     frame(0);now+=7999;frame(7999);
     CHECK(!r.result(true).has_value());
     now+=1;frame(8000);
     CHECK(flush() && latest(root).find("event=missing_clock")!=string::npos);
+    CHECK(latest(root).find("clock_anchor=joined anchor_age_ms=8000 uncertain_start=1")!=string::npos);
     now+=62000;frame(70000);
     CHECK(!r.result(true).has_value());
+    t.anchor=ClockAnchor::Restart;t.anchoredAt=now;t.uncertainStart=false;
     ++t.estimatedLoops;now+=135400;frame(400);
     CHECK(flush() && latest(root).find("event=estimated_loop")!=string::npos);
+    CHECK(latest(root).find("clock_anchor=restart anchor_age_ms=135400 uncertain_start=0")!=string::npos);
     t.localClock=false;
     now+=1000;frame(205000,false,true);
     now+=4600;frame(205000,false,true);
@@ -108,6 +112,38 @@ int main() try {
     auto index=list(root);
     CHECK(!index.error && index.files.size()==9 && index.bytes<budget);
     CHECK(clear(root) && list(root).files.empty());
+
+    // A late attach with no duration should leave one numeric snapshot when
+    // playback runs past the timed lyrics, even without an unrelated slow frame.
+    t.duration=0;t.localClock=true;t.uncertainStart=true;t.anchor=ClockAnchor::Joined;
+    doc=make_shared<Lyrics>(*doc);
+    for(int at:{60000,190000,232900})doc->lines.push_back({at,at+5000,L"PrivateWords"});
+    CHECK(r.start(root));frame(1000);now+=9000;frame(10000);
+    CHECK(flush() && clear(root));
+    now+=267819;frame(277819);
+    CHECK(!r.result(true).has_value());
+    now+=1;frame(277820,false,true);
+    CHECK(!r.result(true).has_value());
+    now+=1;frame(277821,false,false,true);
+    CHECK(!r.result(true).has_value());
+    now+=1;frame(277822);
+    CHECK(flush() && latest(root).find("event=past_last_cue elapsed_ms=45002")!=string::npos);
+    CHECK(latest(root).find("last_cue_ms=232900")!=string::npos && latest(root).find("Private")==string::npos);
+    now+=371000;frame(648516);
+    CHECK(!r.result(true).has_value() && list(root).files.size()==1);
+    t.anchor=ClockAnchor::CycleCandidate;t.cycleMs=259797;now+=250;frame(300);
+    CHECK(r.report(Fault::LyricMismatch) && flush());
+    CHECK(latest(root).find("clock_anchor=cycle_candidate")!=string::npos &&
+          latest(root).find("uncertain_start=1 cycle_ms=259797")!=string::npos);
+    t.duration=259640;t.durationSource=DurationSource::NetEaseQueue;
+    t.anchor=ClockAnchor::AudioCycle;t.uncertainStart=false;now+=1200;frame(1500);
+    CHECK(r.report(Fault::LyricMismatch) && flush());
+    auto aligned=latest(root);
+    CHECK(aligned.find("duration_source=netease_queue")!=string::npos &&
+          aligned.find("clock_anchor=audio_cycle")!=string::npos &&
+          aligned.find("uncertain_start=0")!=string::npos &&
+          aligned.find("Private")==string::npos && aligned.find("playingList")==string::npos);
+    r.stop();CHECK(clear(root));
 
     // Exactly the configured decimal byte ceiling. No temporary duplicate
     // and no deletion of files outside the application-owned name pattern.

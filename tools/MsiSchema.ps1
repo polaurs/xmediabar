@@ -48,6 +48,10 @@ foreach ($step in $execute.GetEnumerator()) {
 }
 Add-MsiRecord InstallUISequence 'Action,Condition,Sequence' @('Confirm','NOT Installed AND NOT REMOVE',1200)
 Add-MsiRecord InstallUISequence 'Action,Sequence' @('ExecuteAction',1300)
+# The -1 termination flag is reserved for successful completion. A repeated
+# double-click also gets a visible result. Never open the app from setup.
+Add-MsiRecord InstallUISequence 'Action,Condition,Sequence' @(
+    'XmbReady','UILevel = 5 AND NOT REMOVE AND NOT UPGRADINGPRODUCTCODE',-1)
 Add-MsiRecord Dialog 'Dialog,HCentering,VCentering,Width,Height,Attributes,Title,Control_First,Control_Default,Control_Cancel' @(
     'Confirm',50,50,330,158,3,'XMediaBar Setup','Proceed','Proceed','Cancel')
 Add-MsiRecord TextStyle 'TextStyle,FaceName,Size' @('Body','Segoe UI',9)
@@ -60,3 +64,10 @@ Add-MsiRecord Control $fields @('Confirm','Proceed','PushButton',163,118,70,23,3
 Add-MsiRecord Control $fields @('Confirm','Cancel','PushButton',242,118,70,23,3,'&Cancel','Proceed')
 Add-MsiRecord ControlEvent 'Dialog_,Control_,Event,Argument,Condition,Ordering' @('Confirm','Proceed','EndDialog','Return','1',1)
 Add-MsiRecord ControlEvent 'Dialog_,Control_,Event,Argument,Condition,Ordering' @('Confirm','Cancel','EndDialog','Exit','1',1)
+Add-MsiRecord Dialog 'Dialog,HCentering,VCentering,Width,Height,Attributes,Title,Control_First,Control_Default,Control_Cancel' @(
+    'XmbReady',50,50,330,158,3,'XMediaBar Setup','Finish','Finish','Finish')
+Add-MsiRecord Control $fields @('XmbReady','Heading','Text',16,12,300,24,3,'{\Title}XMediaBar [ProductVersion] is installed',$null)
+Add-MsiRecord Control $fields @('XmbReady','LaunchHint','Text',16,43,300,30,3,'Open the Start menu and search for XMediaBar to launch it. Setup does not start the app automatically.',$null)
+Add-MsiRecord Control $fields @('XmbReady','Path','Text',16,80,300,30,3,'[INSTALLDIR]XMediaBar.exe',$null)
+Add-MsiRecord Control $fields @('XmbReady','Finish','PushButton',242,118,70,23,3,'&Finish','Finish')
+Add-MsiRecord ControlEvent 'Dialog_,Control_,Event,Argument,Condition,Ordering' @('XmbReady','Finish','EndDialog','Return','1',1)

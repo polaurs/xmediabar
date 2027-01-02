@@ -12,14 +12,20 @@ Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交
 
 ## 开始使用
 
-从[发行页面](https://github.com/polaurs/xmediabar/releases)下载文件名以 `win-x64.msi` 结尾的安装包或 `win-x64.zip` 结尾的便携包。升级前先从托盘退出旧版。使用便携版时请解压整个目录，再双击 **XMediaBar.exe**。右击胶囊或托盘图标可选择模式、进入设置或恢复鼠标交互。打开设置按 Ctrl + F 搜索。默认不联网查词、不登录启动。
+从[发行页面](https://github.com/polaurs/xmediabar/releases)选择 Windows x64 安装版或便携版。升级前先从托盘退出旧版，保留设置和歌词缓存。
+
+- **安装版 MSI**　运行安装包并确认安装。看到安装成功提示后点击 Finish，打开开始菜单，搜索并启动 **XMediaBar**。安装程序不会自动打开音乐胶囊。也可以按 Win + R，输入 `%LOCALAPPDATA%\Programs\XMediaBar\XMediaBar.exe` 启动。
+- **便携版 ZIP**　完整解压到新目录，再双击 **XMediaBar.exe**。
+
+右击胶囊或托盘图标可选择模式、进入设置或恢复鼠标交互。打开设置按 Ctrl + F 搜索。默认不联网查词、不随登录启动。
 
 **从 0.1.12-dev 及更早的官方版本升级**需要先手动下载一次。0.1.13-beta 起，打开「关于与更新 → 检查更新」，点「立即检查」即可查询 GitHub Releases。Beta 版会提示新的 Beta 和正式版。每日自动检查默认关闭。发现更新后可手动下载 MSI 或 ZIP，校验通过后点击「查看文件」。[查看更新界面](docs/shots/updates.png)
 
 使用 MSI 安装时，如果旧包报错 `2228`，请关闭错误窗口并退出托盘中的 XMediaBar，直接运行 **0.1.11-dev 或更新版本** 的 MSI。无需删除原有设置、缓存或程序文件。[修复与升级测试记录](docs/verification.md)
 
 - **播放与歌词**　「歌词 → 显示与校准」分别列出播放器和歌词来源。网易云播放时也可以从 QQ 音乐匹配歌词。要换播放会话，在「媒体源」选择播放器或自动跟随。要换文字提供方，在「歌词 → 匹配来源」拖动标签。[查看双来源示例](docs/shots/player-and-lyrics.png)
-- **网易云时长与单曲循环**　到「媒体源 → 选择来源」查看时长依据。网易云缺少循环模式和实时进度时，会按已知时长估算下一轮。中途连接或拖动后对不上时，展开歌词，滚动到正在唱的一句，点「按这句对齐」。只调整本地计时，不会跳转播放器。[排查方法](docs/START.txt) · [对齐示例](docs/shots/local-clock.png)
+- **网易云时长与单曲循环**　「媒体源 → 同步详情」分别显示 Windows 上报的时间和胶囊采用的进度。缺少时长时，默认在本机核对网易云播放列表与私人 FM，可在「连接选项」关闭。单曲循环可借助音频会话状态纠偏。若中途接入后起点仍不准，可点「校准本地进度」或展开歌词后「按这句对齐」，不会跳转播放器。[同步详情](docs/shots/sync-source.png) · [排查方法](docs/START.txt) · [对齐示例](docs/shots/local-clock.png)
+- **胶囊外观**　右击胶囊打开[快捷面板](docs/shots/glass-menu.png)。在「胶囊与卡片」里可预览[四种材质和逐句自适应宽度](docs/shots/materials.png)，调整[细线频谱与玻璃边光](docs/shots/lighting.png)。
 - **异常诊断**　在「关于与更新 → 异常诊断」手动开启，默认关闭。遇到错位时可右键胶囊选择「标记歌词错位」。报告只在本机保存，最多 60 MB。可先预览再导出，是否附到公开的 GitHub Issue 由你决定。[查看设置](docs/shots/diagnostics.png) · [记录内容与触发条件](docs/diagnostics.md)
 - **QQ 音乐**　打开播放器的系统媒体传输控件（SMTC），切换歌曲。到「媒体源 → QQ 音乐」确认连接，再选「仅为 QQ 音乐 SMTC 联网」。同时运行多个播放器时，可点「固定 QQ 音乐 SMTC」。[查看设置页](docs/shots/qq-music.png)
 - **来源排序**　「歌词 → 匹配来源」里，单击标签启停，按住左右拖动改变顺序。按 Esc 或拖出标签栏取消。可选仅为 QQ 音乐 SMTC 联网、所有播放器或关闭。关闭时排序不会发请求。[拖动预览](docs/shots/lyric-drag.png)

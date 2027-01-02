@@ -257,10 +257,15 @@ struct Session {
                 bar=std::move(item);
             };
             each(UIA_SliderControlTypeId,24,[&](auto const& e){progress(e,true);});
-            if(!wanted && !count && !t.duration)
+            if(!wanted && !count)
                 each(UIA_ProgressBarControlTypeId,24,[&](auto const& e){progress(e,false);});
             if(count==1 && bar.object) {
                 if(!wanted && !t.duration && !conflict)read_split_clock(t,bar,labels);
+                // A player can expose the fraction without allowing seeks.
+                // Only use a named, unique range with a known real duration.
+                if(!wanted && !t.sampled && t.duration>0 && !conflict) {
+                    t.position=int(std::round(t.duration*bar.fraction()));t.sampled=ticks();
+                }
                 if(t.duration>0 && writable)add(Seek,std::move(bar));
             }
         }
@@ -270,14 +275,18 @@ struct Session {
             if(cap==Favorite)t.favorite=item.state==1;
             if(cap==Repeat)t.repeat=item.state;
             if(cap==Shuffle)t.shuffle=item.state==1;
-            if(cap==Seek && !t.sampled) {
-                t.position=int(std::round(t.duration*item.fraction()));t.sampled=ticks();
-            }
         }
     }
 };
 } // namespace
 
+std::optional<int> parse_alignment(wstring_view text,int duration) {
+    auto value=trim(text);
+    std::replace(value.begin(),value.end(),L'：',L':');
+    auto ms=clock_ms(value);
+    if(!ms || (duration>0 && *ms>=duration) || *ms>=86400000)return {};
+    return ms;
+}
 bool parse_clock_pair(wstring_view text,int& at,int& duration) {
     if(text.empty() || text.size()>512)return false;
     auto valid=[](wchar_t c){return digit(c) || c==L':' || c==L'.';};

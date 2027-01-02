@@ -15,6 +15,9 @@ wstring duration_status(Track const& track) {
     if(track.durationSource==DurationSource::Desktop)label=L"窗口时长";
     else if(track.durationSource==DurationSource::Metadata)label=L"参考时长";
     else if(track.durationSource==DurationSource::SeekLimit)label=L"进度范围估计";
+    else if(track.durationSource==DurationSource::ObservedCycle)label=L"循环估计时长";
+    else if(track.durationSource==DurationSource::Manual)label=L"手动时长";
+    else if(track.durationSource==DurationSource::NetEaseQueue)label=L"网易云本地时长";
     return wstring(label)+L" "+format_time(track.duration);
 }
 wstring monitor_name(Display const& d,int i) {
@@ -23,8 +26,18 @@ wstring monitor_name(Display const& d,int i) {
 }
 }
 int App::get(wstring_view key,int i) const {
+    if(key==L"liveSMTC")return !demo && snapshot && snapshot->fields.readAt && track.source.starts_with(L"smtc/");
     if(key==L"view")return active.origin;
     if(key==L"effectSample")return effectSample;
+    if(key==L"glassSample")return glassSample;
+    if(key==L"quickOrigin")return quickOrigin;
+    if(key==L"sampleLight")return sampleLight;
+    if(key==L"fitNow"){
+        if(fit_mode(i)<0 || (i==Bar && isVertical) || (i==Float && floatAway))return false;
+        const auto& v=views[i];const auto& fit=v.fit;
+        return v.dirty || fit.mode!=fit_mode(i) || fit.row!=row || fit.serial!=documentSerial ||
+               fit.spectrum!=(get(L"capturing")!=0) || fit.selected!=!track.source.empty();
+    }
     if(key==L"focusEffect")return lyricTime>=accent.start && lyricTime<accent.end?accent.effect:0;
     if(key==L"sourceScope")return prefs.priority.scope;
     if(key==L"preferredSource")return preferred_source();
@@ -84,6 +97,8 @@ int App::get(wstring_view key,int i) const {
             if(views[j].dragging || views[j].holding)return 10;
         }
         if(!activeView)return 210;
+        for(int index:{Bar,Float})if(views[index].visible && views[index].fit.pending() && !hold_width(index))
+            return max(1,1000/max(1,prefs.get(L"fps"))-int(min<Tick>(ticks()-lastFrame,1000)));
         if(views[Deck].visible && armPosition!=(playing()?1.f:0.f))return 16;
         if(views[Float].visible && get(L"mode")==1 && ((islandOpen>0 && islandOpen<1) ||
            (!islandOpen && (views[Float].over || now<islandHover || now<islandUntil))))return 14;
@@ -112,6 +127,7 @@ int App::get(wstring_view key,int i) const {
     if(key==L"bookmark")return song.heart;
     if(key==L"positionMs")return position;
     if(key==L"canAlign")return !demo && !spwMatch && track.can_align();
+    if(key==L"waitingForClock")return waitingForClock;
     if(key==L"duration")return track.duration;
     if(key==L"hasTrack")return !identity.empty();
     if(key==L"selected")return !track.source.empty();
@@ -195,6 +211,51 @@ float App::scalar(wstring_view key,int i) const {
     return 0;
 }
 wstring App::text(wstring_view key,int i) const {
+    if(key==L"clockSource") {
+        if(spwMatch && spwFrame)return L"SPW 播放进度";
+        if(waitingForClock)return L"等待有效进度";
+        if(track.anchor==ClockAnchor::CycleCandidate)return L"循环估时，等待确认";
+        if(track.localClock) {
+            if(track.anchor==ClockAnchor::Manual)return L"手动对齐";
+            if(track.anchor==ClockAnchor::AudioCycle)return L"循环估时";
+            if(track.uncertainStart)return L"本地估时，起点未知";
+            return L"本地估时";
+        }
+        if(track.anchor==ClockAnchor::Desktop)return L"播放器窗口";
+        return track.sampled?L"播放器进度":L"等待有效进度";
+    }
+    if(key==L"clockLength")return duration_status(track);
+    if(key==L"sessionValue" && snapshot && get(L"liveSMTC")) {
+        const auto& f=snapshot->fields;
+        const auto& sample=f.timeline;
+        switch(i) {
+        case 0: if(sample.raw>0 || (sample.raw==0 && sample.duration>0))return format_time(sample.raw);break;
+        case 1: if(sample.duration>0)return format_time(sample.duration);break;
+        case 2: {
+            if(!sample.stamp || sample.age<0 || sample.age>86400000)break;
+            auto seconds=(sample.age+(now>f.readAt?now-f.readAt:0))/1000;
+            return seconds>3600?L"超过 1 小时":std::to_wstring(seconds)+L" 秒前";
+        }
+        case 3: if(f.rateMilli>0) {
+            wchar_t value[32]{};
+            swprintf_s(value,L"%.3g ×",f.rateMilli/1000.);
+            return value;
+        } break;
+        case 4: if(f.repeat>=0 && f.repeat<=2)return f.repeat==0?L"关闭":f.repeat==1?L"单曲循环":L"列表循环";break;
+        case 5: if(f.shuffle>=0)return f.shuffle?L"开启":L"关闭";break;
+        case 6: return f.seek?L"支持":L"未开放";
+        case 7: {
+            wstring info;
+            auto append=[&](PCWSTR field){if(!info.empty())info+=L"、";info+=field;};
+            if(!track.title.empty())append(L"曲名");
+            if(!track.artist.empty())append(L"歌手");
+            if(!track.album.empty())append(L"专辑");
+            if(track.picture)append(L"封面");
+            if(!info.empty())return info;
+        } break;
+        }
+        return L"未提供";
+    }
     if(key.starts_with(L"diag"))return diagnostic_text(key);
     if(key==L"textFamily")return prefs.textFamily;
     if(key==L"action")return active.key;
@@ -256,7 +317,15 @@ wstring App::text(wstring_view key,int i) const {
         auto c=document()->at(i);
         if(c)return format_time(bounded_ms(int64_t(c->start)-document()->offset-lyric_offset()));
     }
-    if(key==L"elapsed")return format_time(position);
+    if(key==L"elapsed")return waitingForClock?L"--:--":format_time(position);
+    if(key==L"clockAction") {
+        if(waitingForClock)return L"校准本地进度";
+        if(track.anchor==ClockAnchor::CycleCandidate)return L"循环待确认 · 校准";
+        if(track.uncertainStart)return L"起点未知 · 校准进度";
+        if(track.anchor==ClockAnchor::AudioCycle)return L"按循环估时 · 校准";
+        if(track.anchor==ClockAnchor::Restart || track.anchor==ClockAnchor::Reconnect)return L"已接续估时 · 校准";
+        return L"校准本地进度";
+    }
     if(key==L"total")return track.duration?format_time(track.duration):L"--:--";
     if(key==L"clock")return renderTest?L"20:36":clock_value();
     if(key==L"notice")return now<noticeEnd?notice:L"";

@@ -13,5 +13,7 @@ try {
     if ($Mode -eq 'own-session') {
         Invoke-XmbTool './build/xmbfixture.exe' @('--delayed-image')
         Invoke-XmbTool './build/xmbfixture.exe' @('--delayed-controls')
+        Copy-Item -LiteralPath 'build/xmbfixture.exe' -Destination 'build/XmbCloudMusicClockFixture.exe' -Force
+        Invoke-XmbTool './build/XmbCloudMusicClockFixture.exe' @('--clock-restart')
     }
 } finally { Pop-Location }

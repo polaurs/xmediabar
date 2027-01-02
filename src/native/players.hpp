@@ -8,6 +8,21 @@ struct DesktopState {
     std::optional<Track> observed;
     wstring notice;
     Tick notified = 0;
+    wstring queueSource,queueIdentity;
+    int queueDuration=0;
+};
+int cloud_queue_duration(Track const& track,std::string_view list,std::string_view fm);
+// Only the selected song's duration is kept between polls. Never use a list
+// index, the queue order or the file's modification time as a playback clock.
+struct CloudQueue {
+    struct FileStamp {
+        uint64_t written=0;
+        DWORD bytes=0;
+        bool operator==(FileStamp const&) const=default;
+    };
+    std::array<FileStamp,2> checked{};
+    Tick retryAt=0;
+    void refresh(DesktopState& state,Track const& song,Options const& options,Tick now);
 };
 class Players {
     struct Worker;

@@ -14,7 +14,8 @@ constexpr Cause causes[]={
     {"slow_lyrics",L"歌词加载缓慢"},{"media_timeout",L"媒体会话长时间未响应"},
     {"slow_frame",L"绘制耗时过长"},{"draw_failed",L"窗口绘制失败"},
     {"ui_stall",L"界面卡顿"},{"high_cpu",L"进程 CPU 持续偏高"},
-    {"high_memory",L"进程内存偏高"},{"gui_handles",L"图形句柄过多"}
+    {"high_memory",L"进程内存偏高"},{"gui_handles",L"图形句柄过多"},
+    {"past_last_cue",L"缺少时长且已超出末句"}
 };
 static_assert(std::size(causes)==size_t(Fault::Count));
 using Key=std::array<UCHAR,32>;
@@ -129,7 +130,10 @@ struct Snapshot {
     const char* lyricSource="none";
     DurationSource lengthSource=DurationSource::Player;
     int repeat=-1,offset=0,dpi=96,rate=1000,seekLimit=0;
-    bool local=false;
+    bool local=false,uncertain=false;
+    ClockAnchor anchor=ClockAnchor::None;
+    Tick anchoredAt=0;
+    int cycleMs=0;
     unsigned loops=0,switches=0;
     Tick changed=0,now=0;
     Usage usage;
@@ -148,11 +152,17 @@ struct Snapshot {
         out<<"track_hmac_sha256="<<track_hash(key,current)<<"\nlyrics_hmac_sha256="<<lyric_hash(key,lyrics)<<"\n";
         if(!previous.empty())out<<"previous_track_hmac_sha256="<<track_hash(key,previous)
                                 <<"\nprevious_lyrics_hmac_sha256="<<(previousDigest.valid()?previousDigest.get():"-")<<"\n";
-        constexpr const char* duration[]={"player","desktop","metadata","seek_limit"};
+        constexpr const char* duration[]={"player","desktop","metadata","seek_limit","observed_cycle","manual","netease_queue"};
+        static_assert(std::size(duration)==size_t(DurationSource::NetEaseQueue)+1);
         out<<"duration_source="<<(latest.length?duration[int(lengthSource)]:"unknown")<<" seek_limit_ms="<<seekLimit<<" local_clock="<<local
            <<" repeat="<<repeat<<" estimated_loops="<<loops<<" rate_x1000="<<rate<<"\n";
+        constexpr const char* anchors[]={"none","joined","track_change","player","desktop","replay","manual","restart","reconnect","audio_cycle","cycle_candidate"};
+        static_assert(std::size(anchors)==size_t(ClockAnchor::CycleCandidate)+1);
+        out<<"clock_anchor="<<anchors[int(anchor)]<<" anchor_age_ms="<<(anchoredAt && now>=anchoredAt?now-anchoredAt:0)
+           <<" uncertain_start="<<uncertain<<" cycle_ms="<<cycleMs<<"\n";
         out<<"offset_ms="<<offset<<" file_offset_ms="<<(lyrics?lyrics->offset:0)
-           <<" lines="<<(lyrics?lyrics->lines.size():0)<<" timed="<<(lyrics && lyrics->timed)<<"\n";
+           <<" lines="<<(lyrics?lyrics->lines.size():0)<<" timed="<<(lyrics && lyrics->timed)
+           <<" last_cue_ms="<<(lyrics?lyrics->cycle_cue():0)<<"\n";
         out<<"ago_ms raw_ms end_ms age_ms pos_ms length_ms lyric_ms row playing republished\n";
         auto row=[&](Point const& p){out<<now-p.at<<' '<<p.raw<<' '<<p.duration<<' '<<p.age<<' '<<p.position<<' '
             <<p.length<<' '<<p.lyric<<' '<<p.row<<' '<<p.playing<<' '<<p.republished<<"\n";};
@@ -177,7 +187,7 @@ struct Recorder::Session {
     Tick endSince=0,missingSince=0,waitingSince=0,published=0;
     uint64_t revision=0;
     Fault pressure=Fault::Count;
-    bool missingReported=false,slowReported=false;
+    bool missingReported=false,slowReported=false,pastReported=false;
     std::shared_future<string> hashing;
     void remember_previous() {
         data.previous=std::move(data.current);
@@ -244,7 +254,7 @@ void Recorder::observe(Frame const& f) {
         if(!d.previous.empty() && !f.identity.empty())++d.switches;
         d.current=f.identity;d.changed=now;d.source=player(t);d.loops=t.estimatedLoops;
         d.history.clear();
-        s.missingSince=s.waitingSince=s.endSince=0;s.missingReported=s.slowReported=false;
+        s.missingSince=s.waitingSince=s.endSince=0;s.missingReported=s.slowReported=s.pastReported=false;
         s.published=now;
     }
     if(f.identity.empty() && d.changed && now>=d.changed+10000){
@@ -258,6 +268,8 @@ void Recorder::observe(Frame const& f) {
     d.rate=int(clamp(t.rate,0.,16.)*1000);
     d.lyrics=f.lyrics;d.lyricSource=provider(f);
     d.offset=f.offset;d.dpi=f.dpi;d.lengthSource=t.durationSource;d.local=t.localClock;
+    d.anchor=t.anchor;d.anchoredAt=t.anchoredAt;d.uncertain=t.uncertainStart;
+    d.cycleMs=t.cycleMs;
     auto const& m=f.timeline;
     d.seekLimit=m.seekLimit;
     // Keep only the last few seconds of numbers in RAM, never a play log.
@@ -291,5 +303,10 @@ void Recorder::observe(Frame const& f) {
     if(!t.localClock)s.missingReported=false;
     if(sustained(playing && t.localClock && m.raw<=0 && !m.duration,s.missingSince,8000) && !s.missingReported)
         s.missingReported=report(Fault::MissingClock,now-s.missingSince);
+    if(!f.preview && !f.plugin) {
+        if(!f.lyrics || !f.lyrics->past_local_lyrics(t,f.lyricTime))s.pastReported=false;
+        else if(playing && !s.pastReported)
+            s.pastReported=report(Fault::PastLastCue,Tick(f.lyricTime-f.lyrics->cycle_cue()));
+    }
 }
 }

@@ -1,0 +1,204 @@
+import * as g from "xframe/graphics";
+import * as b from "../host";
+import * as u from "../ui";
+import * as icon from "../icons";
+import * as fx from "../capsule_fx";
+import * as finish from "../finish";
+import * as plan from "../bar_layout";
+import * as bar from "../bar";
+import * as lyric from "../lyric_view";
+import * as s from "./parts";
+
+fn sampleUi(p: u.Ui, idle: boolean): u.Ui {
+  let t = p.t;
+  if (idle) { t = 0; }
+  let light = p.light;
+  let tone = p.tone;
+  if (b.flag("followSystem")) { light = b.flag("systemLight"); tone = b.get("systemColor") as u32; }
+  let ink = g.rgb(249, 251, 254);
+  let base = g.rgb(15, 18, 25);
+  let accent = u.mix(tone, g.rgb(240, 255, 254), 0.42);
+  if (light) {
+    ink = g.rgb(18, 31, 40);
+    base = g.rgb(247, 249, 251);
+    accent = g.rgb(6, 100, 88);
+    if (b.flag("followSystem")) { accent = u.mix(tone, ink, 0.55); }
+  }
+  return { c: p.c, id: 4, w: 520, h: 44, t, ink, dim: u.mix(base, ink, 0.65), base, tone, accent, light, art: p.art && !idle };
+}
+
+fn sampleWords(p: u.Ui, x: f32, mid: f32, w: f32, idle: boolean): void {
+  let text = u.title();
+  let sub = u.artist();
+  let face: u32 = 65;
+  if (idle) { text = "XMediaBar"; sub = "等待播放"; }
+  else if (b.flag("taskLyrics") && b.str("line").length > 0) {
+    text = b.str("line");
+    sub = lyric.secondary(0, false);
+    if (b.get("barSecond") == 1) { sub = b.text("line", 1); }
+    if (sub.length == 0 || b.get("barSecond") == 2) { sub = text; text = u.title(); }
+    if (!b.flag("twoLines")) { text = b.str("line"); }
+    if (b.flag("barItalic")) { face = 97; }
+  } else if (!b.flag("hasTrack")) {
+    text = "晴岚入海"; sub = "XFrame Studio";
+  }
+  if (b.flag("twoLines")) {
+    u.label(p, text, x, mid - 19, w, 21, 13.6, face, p.ink, 1);
+    u.label(p, sub, x, mid + 1, w, 17, 11.4, 64, p.ink, 0.72);
+  } else { u.label(p, text, x, mid - 16, w, 32, 14.5, face, p.ink, 1); }
+}
+
+// All sample hit regions edit the designated component. They never send
+// playback commands or change the user's actual hover, track or audio source.
+fn preview(p: u.Ui): void {
+  const state = b.get("glassSample");
+  const idle = state == 2;
+  const light = b.flag("sampleLight");
+  const q = sampleUi(p, idle);
+  let start = g.rgb(20, 27, 43);
+  let end = g.rgb(43, 42, 65);
+  if (light) { start = g.rgb(218, 228, 238); end = g.rgb(205, 205, 221); }
+  if (g.roundClip(p.c, 232, 121, 570, 94, 15)) {
+    g.gradient(p.c, 232, 121, 570, 94, 0, start, end, 1, false);
+    u.glow(p, 395, 110, 193, 147, p.tone, 0.3);
+    u.glow(p, 726, 236, 186, 133, g.rgb(154, 146, 246), 0.28);
+    g.line(p.c, 602, 85, 495, 255, 44, g.rgb(255, 255, 255), 0.067);
+    g.line(p.c, 636, 85, 529, 255, 3, g.rgb(255, 255, 255), 0.08);
+    let flags: i32 = 0;
+    if (b.flag("barCover")) { flags = flags | 1; }
+    if (b.flag("barText")) { flags = flags | 2; }
+    if (!idle && b.flag("barSpectrum") && b.flag("spectrum")) { flags = flags | 4; }
+    if (!idle && (state == 1 || !b.flag("hoverButtons"))) {
+      if (b.flag("barButtons")) { flags = flags | 8; }
+      if (b.flag("barHeart")) { flags = flags | 16; }
+      if (b.flag("barVolume")) { flags = flags | 32; }
+      if (b.flag("barDevice")) { flags = flags | 64; }
+    }
+    let width = b.get("width") as f32;
+    if (width == 0) {
+      width = u.min(b.get("autoLimit") as f32, bar.preferred(q));
+      if (!b.flag("hasTrack")) { width = plan.preferred(q.h, b.get("barArtSize"), flags, 145); }
+      if (idle) { width = plan.preferred(q.h, b.get("barArtSize"), flags, 112); }
+    }
+    width = u.min(536, width);
+    const x = 517 - width / 2;
+    let radius: f32 = 22;
+    if (b.flag("barShape")) { radius = 11; }
+    fx.surface(q, x, 146, width, 44, radius, fx.material(), (b.get("opacity") as f32) / 100);
+    const layout = plan.arrange(width, 44, b.get("barArtSize"), flags);
+    let left = x + layout.inset;
+    for (let i: i32 = 0; i < 7; i++) {
+      const part = b.at("component", i);
+      const span = plan.extent(layout, part);
+      const size = span - 6;
+      const mid = left + size / 2;
+      if (size > 0) {
+        if (u.hit(p, "inspectPart", part, left, 147, size, 42)) {
+          g.rect(p.c, left - 2, 148, size + 4, 40, 10, 1, q.accent, 0.8);
+        }
+        switch (part) {
+          case 0: {
+            let r = size / 2;
+            if (b.get("barShape") == 1) { r = size * 0.24; }
+            if (b.get("barShape") == 2) { r = 2; }
+            let angle: f32 = 0;
+            if (!idle && b.flag("spin") && b.get("barShape") == 0) { angle = b.real("spin", 0); }
+            u.art(q, left, 168 - size / 2, size, r, angle);
+          }
+          case 1: { sampleWords(q, left + 4, 168, size - 8, idle); }
+          case 2: { fx.meter(q, left + 2, 168, size - 4, 25, b.get("waveStyle"), 1, true); }
+          case 3: {
+            u.glyph(q, icon.previous, mid - size / 3, 168, 12, q.ink, 0.84);
+            u.glyph(q, icon.pause, mid, 168, 14, q.ink, 1);
+            u.glyph(q, icon.next, mid + size / 3, 168, 12, q.ink, 0.84);
+          }
+          case 4: { u.glyph(q, icon.heart, mid, 168, 14, q.ink, 0.88); }
+          case 5: { u.glyph(q, icon.volume, mid, 168, 14, q.ink, 0.88); }
+          case 6: { u.glyph(q, icon.speaker, mid, 168, 14, q.ink, 0.88); }
+        }
+      }
+      left = left + span;
+    }
+    if (b.flag("showProgress") && !idle && width > 146) {
+      let t: f32 = 0.43;
+      if (b.get("duration") > 0) { t = u.percent(); }
+      g.rect(p.c, x + 26, 187, (width - 52) * t, 1.5, 1, 0, q.accent, 1);
+    }
+    g.popClip(p.c);
+  }
+  g.rect(p.c, 232.5, 121.5, 569, 93, 15, 1, p.ink, 0.1);
+  u.label(p, "点选部件可跳转设置", 232, 223, 167, 30, 12, 0, p.ink, 0.69);
+  u.label(p, "预览底色", 413, 223, 64, 30, 12, 16, p.ink, 0.62);
+  for (let j: i32 = 0; j < 2; j++) {
+    const cx = 498 + 31 * (j as f32);
+    let fill = g.rgb(23, 29, 43);
+    let ink = g.rgb(238, 243, 252);
+    if (j == 1) { fill = ink; ink = g.rgb(23, 29, 43); }
+    const selected = b.get("sampleLight") == j;
+    const over = u.hit(p, "sampleLight", j, cx - 14, 224, 28, 28);
+    g.oval(p.c, cx, 238, 10, 10, 0, fill, 1);
+    g.oval(p.c, cx, 238, 10.5, 10.5, 1, p.ink, 0.33);
+    if (selected || over) { g.oval(p.c, cx, 238, 12, 12, 1.2, p.accent, 0.92); }
+    if (selected) { u.glyph(p, icon.check, cx, 238, 9, ink, 1); }
+  }
+  u.chip(p, "glassSample", 0, "播放中", 573, 223, 78, 30, state == 0);
+  u.chip(p, "glassSample", 1, "悬停", 658, 223, 68, 30, state == 1);
+  u.chip(p, "glassSample", 2, "待机", 733, 223, 69, 30, state == 2);
+}
+
+fn materials(p: u.Ui): void {
+  s.header(p, "胶囊材质", 286);
+  s.toggleAt(p, "followSystem", "跟随 Windows 风格", 595, 286, 207);
+  for (let j: i32 = 0; j < 4; j++) {
+    finish.tile(p, 232 + (j as f32) * 145, 312, 135, 87, j, false);
+  }
+  if (b.flag("followSystem") && !b.flag("systemTransparent")) {
+    s.detail(p, "Windows 已关闭透明效果。关闭「跟随 Windows 风格」可使用所选材质。", 428);
+  } else {
+    s.label(p, "任务栏不透明度", 428);
+    s.slider(p, "opacity", 428);
+  }
+  s.rule(p, 457);
+  s.label(p, "任务栏宽度", 488);
+  const auto = b.get("width") == 0;
+  u.chip(p, "widthMode", 0, "逐句自适应", 570, 472, 112, 32, auto);
+  u.chip(p, "widthMode", 1, "固定宽度", 690, 472, 112, 32, !auto);
+  if (auto) { s.label(p, "自适应宽度上限", 532); s.slider(p, "autoLimit", 532); }
+  else { s.label(p, "固定宽度", 532); s.slider(p, "width", 532); }
+  s.pair(p, "fitFloat", "悬浮胶囊逐句自适应", "smoothWidth", "平滑伸缩", 577);
+}
+
+const meters: Array<string> = ["细线", "圆柱", "连续波形"];
+fn lights(p: u.Ui): void {
+  s.toggleAt(p, "edgeGlow", "玻璃边光", 232, 292, 175);
+  s.choices(p, "edgeStyle", 292, "静态", "流光", "随音乐", "");
+  s.label(p, "边光强度", 337);
+  s.slider(p, "edgePower", 337);
+  s.rule(p, 367);
+  s.pair(p, "barSpectrum", "显示频谱", "mirror", "镜像频谱", 398);
+  for (let j: i32 = 0; j < 3; j++) {
+    const left = 232 + (j as f32) * 194;
+    const chosen = b.get("waveStyle") == j;
+    const over = u.hit(p, "waveStyle", j, left, 428, 182, 57);
+    let amount: f32 = 0.05;
+    let color = p.ink;
+    if (chosen) { amount = 0.14; color = p.accent; }
+    if (over) { amount = amount + 0.06; }
+    g.rect(p.c, left, 428, 182, 57, 12, 0, color, amount);
+    if (chosen) { g.rect(p.c, left + 0.5, 428.5, 181, 56, 12, 1, color, 0.55); }
+    fx.meter(p, left + 21, 456, 37, 29, j, 1, true);
+    u.label(p, meters[j as usize], left + 76, 428, 90, 57, 13, 1, color, 1);
+  }
+  s.label(p, "频谱高度", 519);
+  s.slider(p, "waveHeight", 519);
+  s.label(p, "声音来源", 562);
+  s.choices(p, "spectrum", 562, "关闭", "当前播放器", "系统混音", "");
+  if (!b.flag("motion")) { s.detail(p, "动态效果已关闭，边光保持静止。", 601); }
+  else if (!b.flag("capturing")) { s.detail(p, "当前没有音频数据。预览使用模拟波形，不会开启采集。", 601); }
+  else { s.detail(p, "频谱与边光跟随所选音源，暂停播放后停止律动。", 601); }
+}
+export fn draw(p: u.Ui, effects: boolean): void {
+  preview(p);
+  if (effects) { lights(p); }
+  else { materials(p); }
+}

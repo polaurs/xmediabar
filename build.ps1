@@ -110,7 +110,7 @@ try {
         & "$frameRoot/build.ps1" test -Compiler $compilerFile.FullName -Toolchain $Toolchain
         Invoke-XmbTool $compilerFile.FullName @('tests/timing.xts','--release','--no-alloc','--no-cache','-o','build/timing.exe')
         Invoke-XmbTool './build/timing.exe' @()
-        $modules = @('common','folders','aimp','desktop','accessibility','http','image','artwork','lyrics','lyrics_sources','tag_lyrics','lyric_catalog','qq_lyrics','media','players','audio','spectrum','preferences','placement','spotify_data','oauth')
+        $modules = @('common','folders','aimp','desktop','accessibility','http','image','artwork','lyrics','lyrics_sources','tag_lyrics','lyric_catalog','qq_lyrics','media','players','cloud_queue','audio','spectrum','preferences','placement','spotify_data','oauth')
         $testObjects = @($modules | ForEach-Object { "build/obj/$_.obj" })
         Invoke-XmbTool $tc.Cl ($flags + @('/Fo:build/native_tests.obj','tests/native_tests.cpp','/Fe:build/native_tests.exe') + $testObjects + @('/link') + $libraries)
         Invoke-XmbTool './build/native_tests.exe' @()
@@ -132,7 +132,7 @@ try {
         Invoke-XmbTool './build/catalog_test.exe' @()
         Invoke-XmbTool $tc.Cl ($flags + @('/Fo:build/qq_test.obj','tests/qq_lyrics.cpp','/Fe:build/qq_test.exe') + $catalogObjects + @('/link') + $libraries)
         Invoke-XmbTool './build/qq_test.exe' @()
-        $clientObjects = @('common','folders','players','aimp','image','artwork','lyrics','lyrics_sources','tag_lyrics','lyric_catalog','qq_lyrics') | ForEach-Object { "build/obj/$_.obj" }
+        $clientObjects = @('common','folders','players','cloud_queue','aimp','image','artwork','lyrics','lyrics_sources','tag_lyrics','lyric_catalog','qq_lyrics') | ForEach-Object { "build/obj/$_.obj" }
         Invoke-XmbTool $tc.Cl ($flags + @('/Fo:build/client_protocols.obj','tests/client_protocols.cpp','/Fe:build/client_protocols.exe') + $clientObjects + @('/link') + $libraries)
         Invoke-XmbTool './build/client_protocols.exe' @()
         $desktopObjects = @('common','aimp','desktop','accessibility','image') | ForEach-Object { "build/obj/$_.obj" }

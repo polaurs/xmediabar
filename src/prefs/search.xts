@@ -20,7 +20,7 @@ const entries: Array<Entry> = [
   { title: "专辑封面", detail: "指定本地图片或选择在线补图", words: "封面补全 没有封面 图片不对 唱片 插图", page: 0, tab: 2 },
   { title: "外观与动效", detail: "主题、材质、封面旋转、频谱、动画和帧率", words: "胶囊不透明度 颜色 帧率 性能 fps 浅色 深色 镜像", page: 0, tab: 1 },
   { title: "Spotify Connect", detail: "授权、绑定本机和同步收藏", words: "spotify red heart 喜欢 红心 客户端 client id 回调", page: 1, tab: 2 },
-  { title: "播放器连接选项", detail: "桌面适配、浏览器、foobar2000 与洛雪音乐", words: "lx music beefweb openapi apple qq音乐 酷狗 酷我 汽水 aimp 切歌通知", page: 1, tab: 1 },
+  { title: "播放器连接选项", detail: "桌面适配、网易云本地时长、浏览器和本机服务", words: "网易云 播放列表 私人 FM 时长 foobar2000 lx music beefweb openapi apple qq音乐 酷狗 酷我 汽水 aimp 切歌通知", page: 1, tab: 1 },
   { title: "声音输出设备", detail: "切换 Windows 默认输出，打开空间音效", words: "扬声器 设备 耳机 蓝牙 音响", page: 3, tab: 1 },
   { title: "专注模式和背景画廊", detail: "选择动态光影、专注歌词样式与目标屏幕", words: "全屏歌词 动态背景 壁纸 副屏 氛围 动画 29", page: 4, tab: 0 },
   { title: "游戏模式", detail: "全屏胶囊、单行歌词和切歌提示", words: "全屏播放 暂停也显示 允许鼠标操作 游戏中 穿透 提示四秒", page: 5, tab: 0 },
@@ -50,6 +50,9 @@ const entries: Array<Entry> = [
   { title: "歌词联动", detail: "让专注背景随歌词关键词变化", words: "原文 译文 关键词 效果 雨 雪 海浪 流星 萤火 心跳 咖啡 花瓣", page: 4, tab: 2 },
   { title: "优先同平台歌词", detail: "网易云和 QQ 音乐播放时优先查对应的已启用来源", words: "播放器 跟随 同平台 来源优先级 标签 顺序", page: 2, tab: 1 },
   { title: "异常诊断与遥测分析", detail: "记录歌词错位、性能异常，预览或手动导出报告", words: "单曲循环 时间轴 卡顿 内存 CPU 隐私 上传 反馈 日志 哈希 hash 遥测 GitHub Issues", page: 8, tab: 3 },
+  { title: "胶囊材质与逐句自适应", detail: "预览透明、哑光磨砂、封面取色与纯色，设置自动宽度上限", words: "每句歌词 自动变宽 固定宽度 自适应歌词宽度 悬浮 宽窄 变长 伸缩 任务栏 透明度", page: 0, tab: 7 },
+  { title: "玻璃光效与频谱", detail: "调整细线、圆柱或连续波形，设置边光和强度", words: "玻璃边光 声光动效 流光 波频 细线条 线条 频谱高度 音频 节奏 镜像", page: 0, tab: 8 },
+  { title: "播放同步详情", detail: "查看 SMTC 上报的进度、时长和循环模式，校准本地进度", words: "时间轴 空值 网易云 歌词错位 估时 取不到 数据 每分钟 对齐 倍速", page: 1, tab: 7 },
 ];
 
 fn matches(e: Entry): boolean { return b.matches(e.title, e.detail, e.words); }

@@ -38,7 +38,9 @@ shared_ptr<const LyricResult> demo_lyrics(Track const& track) {
 void App::invalidate() {for(auto& v:views)v.dirty=true;}
 
 bool App::preview_motion() const {
-    return page==4 && (subPage==2 || (!subPage && !prefs.get(L"photoActive"))) && !searchOpen &&
+    const bool animated=(page==4 && (subPage==2 || (!subPage && !prefs.get(L"photoActive")))) ||
+        (page==0 && (subPage==7 || subPage==8) && glassSample!=2);
+    return animated && !searchOpen &&
         views[Settings].visible && prefs.get(L"motion") && !IsIconic(views[Settings].window);
 }
 bool App::redraw(int i) const {
@@ -192,6 +194,7 @@ void App::update_media() {
             bool changed=identity!=snapshot->track.identity() || track.source!=snapshot->track.source;
             bool repaint=changed || track.playing!=snapshot->track.playing || track.picture!=snapshot->track.picture ||
                 track.durationSource!=snapshot->track.durationSource || track.localClock!=snapshot->track.localClock ||
+                track.anchor!=snapshot->track.anchor || track.uncertainStart!=snapshot->track.uncertainStart ||
                 track.caps!=snapshot->track.caps || track.shuffle!=snapshot->track.shuffle ||
                 track.repeat!=snapshot->track.repeat || track.favorite!=snapshot->track.favorite ||
                 track.duration!=snapshot->track.duration || std::abs(track.time(now)-snapshot->track.time(now))>350 ||
@@ -222,11 +225,17 @@ void App::update_media() {
         int spectrum=prefs.get(L"spectrum");
         bool listen=!sleeping && playing() && spectrum && (!track.app.empty() || spectrum==2) &&
             (views[Bar].visible || views[Float].visible || views[Card].visible || views[Focus].visible || views[Panel].visible || views[Game].visible || mixer);
-        if(!quiet)audio.watch(track.app,listen?spectrum:0,mixer);
+        const bool clock=!sleeping && !spwMatch && prefs.get(L"desktop") && track.observe_cycles();
+        if(!quiet)audio.watch(track.app,listen?spectrum:0,mixer,clock);
         if(!quiet && (now>=lastAudioRead+(listen?28:mixer?140:400) || mix.target!=track.app)) {
             lastAudioRead=now;
             bool pressed=views[Settings].holding && views[Settings].pressed.action==L"mixSet";
+            auto previous=mix.pulse.resumed;
             if(!pressed)mix=audio.read();
+            if(clock && current_audio() && mix.pulse.resumed && mix.pulse.resumed!=previous) {
+                auto doc=document();
+                media.activity(track,mix.pulse,doc?doc->cycle_cue():0);
+            }
             volume=current_audio()?mix.sessions[mix.selected].volume:-1;
             if(mix.notified>lastAudioNotice){lastAudioNotice=mix.notified;toast(mix.notice);}
         }
@@ -281,7 +290,8 @@ void App::update_clock() {
     if(draftSeek>=0 && track.duration)position=int(int64_t(track.duration)*draftSeek/10000);
     auto doc=document();
     lyricTime=bounded_ms(int64_t(position)+lyric_offset()+(doc?doc->offset:0));
-    row=doc?(doc->timed?doc->index(lyricTime):clamp(plainRow,0,int(doc->lines.size())-1)):-1;
+    waitingForClock=!demo && !spwMatch && doc && doc->past_local_lyrics(track,lyricTime);
+    row=doc && !waitingForClock?(doc->timed?doc->index(lyricTime):clamp(plainRow,0,int(doc->lines.size())-1)):-1;
     const int mode=doc && doc->timed && prefs.get(L"motion") && views[Focus].visible && !gallery?
         prefs.get(L"focusWords"):0;
     if(accentRow!=row || accentSerial!=documentSerial || accentMode!=mode){

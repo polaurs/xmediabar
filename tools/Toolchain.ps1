@@ -29,9 +29,10 @@ function Invoke-XmbTool([string]$File, [string[]]$Options) {
 }
 
 function Get-XmbCompileFlags {
+    # C++/WinRT error metadata can embed the absolute checkout path in DLLs.
     @('/nologo','/std:c++20','/Zc:__cplusplus','/permissive-','/utf-8','/EHsc','/MT','/O2','/W4',
       '/D_WIN32_WINNT=0x0A00','/DUNICODE','/D_UNICODE','/DWIN32_LEAN_AND_MEAN','/DNOMINMAX',
-      '/Isrc/native','/Ibuild')
+      '/DWINRT_NO_SOURCE_LOCATION','/Isrc/native','/Ibuild')
 }
 
 function Get-XmbSystemLibraries {

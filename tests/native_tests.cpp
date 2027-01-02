@@ -6,11 +6,91 @@
 #include "placement.hpp"
 #include "spotify.hpp"
 #include "artwork.hpp"
+#include "players.hpp"
 #include <cstdio>
 
 using namespace mb;
 static int assertions=0;
 #define CHECK(c) do {++assertions; if (!(c)) {std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#c); return false;}} while(0)
+static bool queue_tests() {
+    Track song;song.title=L"Demo";song.artist=L"Studio / Duo";song.player=L"网易云音乐";
+    song.source=L"smtc/cloudmusic.exe";song.app=L"CloudMusic.exe";song.playing=true;
+    const string track=R"({"name":" demo ","artists":[{"name":"Studio"},{"name":"Duo"}],"album":{"name":"Disc"},"duration":259640})";
+    const string other=R"({"name":"Demo","artists":[{"name":"Studio"},{"name":"Duo"}],"album":{"name":"Live"},"duration":295125})";
+    const string prefix=R"({"list":[{"track":)";
+    const string list=prefix+track+"}]}";
+    const string multiple=prefix+track+R"(},{"track":)"+other+"}]}";
+    const string radio=R"({"currentIndex":1,"queue":[)"+other+","+track+"]}";
+    CHECK(cloud_queue_duration(song,list,{})==259640);
+    CHECK(cloud_queue_duration(song,"\xef\xbb\xbf"+list,{})==259640);
+    CHECK(cloud_queue_duration(song,"{",radio)==259640);
+    CHECK(!cloud_queue_duration(song,multiple,{}));
+    CHECK(!cloud_queue_duration(song,prefix+other+"}]}",radio));
+    CHECK(!cloud_queue_duration(song,{},R"({"currentIndex":2,"queue":[)"+track+"]}"));
+    CHECK(!cloud_queue_duration(song,{},R"({"currentIndex":0.5,"queue":[)"+track+"]}"));
+    CHECK(!cloud_queue_duration(song,{},R"({"queue":[)"+track+"]}"));
+    CHECK(!cloud_queue_duration(song,R"({"list":[null,3,{"track":{}}]})","invalid"));
+    song.album=L"Live";CHECK(cloud_queue_duration(song,multiple,{})==295125);
+    CHECK(!cloud_queue_duration(song,list,radio));
+    song.album=L"Disc";CHECK(cloud_queue_duration(song,multiple,radio)==259640);
+    song.artist=L"Studio";CHECK(!cloud_queue_duration(song,list,radio));
+    song.artist=L"";CHECK(!cloud_queue_duration(song,list,radio));
+    song.artist=L"Studio/Duo";CHECK(cloud_queue_duration(song,list,{})==259640);
+    song.title=L"Demo (Live)";CHECK(!cloud_queue_duration(song,list,radio));
+    song.title=L"Demo";song.player=L"QQ 音乐";CHECK(!cloud_queue_duration(song,list,radio));
+    song.player=L"网易云音乐";song.source=L"title/cloudmusic.exe";CHECK(!cloud_queue_duration(song,list,radio));
+    song.source=L"smtc/cloudmusic.exe";song.duration=100000;CHECK(!cloud_queue_duration(song,list,radio));
+    song.duration=0;
+    for(auto bad:{"0","-1","400","259640.7","86400000","null","true"}) {
+        auto broken=list;broken.replace(broken.find("259640"),6,bad);
+        CHECK(!cloud_queue_duration(song,broken,{}));
+    }
+    Preferences prefs;CHECK(prefs.options().cloudQueue && !prefs.options().diagnostics);
+    prefs.set(L"desktop",0);CHECK(!prefs.options().cloudQueue);
+    prefs.set(L"desktop",1);prefs.set(L"cloudQueue",0);CHECK(!prefs.options().cloudQueue);
+    prefs.set(L"cloudQueue",1);prefs.temporary=true;CHECK(!prefs.options().cloudQueue);
+    DesktopState stale;stale.queueDuration=259640;stale.queueIdentity=song.identity();stale.queueSource=song.source;
+    CloudQueue queue;queue.refresh(stale,song,prefs.options(),1000);
+    CHECK(!stale.queueDuration && stale.queueIdentity.empty() && stale.queueSource.empty());
+    // A local duration is never a position, a seek range or a new clock anchor.
+    PlaybackClock clock;Track last;
+    auto advance=[&](Tick at,int queueMs,TimelineSample sample={0,0,-1,0}) {
+        auto now=song;now.caps=Seek;clock.apply(now,last,sample,nullptr,at,260000,queueMs);last=now;
+    };
+    advance(1000,0);advance(2222,259640);
+    CHECK(last.duration==259640 && last.durationSource==DurationSource::NetEaseQueue && last.position==1222);
+    CHECK(last.uncertainStart && last.can_align() && !last.reported_duration() && !(last.caps&Seek));
+    advance(61222,259640);CHECK(last.position==60222 && last.uncertainStart && clock.checkAt==61000);
+    advance(62000,0);CHECK(last.position==61000 && last.durationSource==DurationSource::Metadata);
+    advance(63000,259640);CHECK(clock.align(last,61000,63000,261333));
+    advance(64000,259640);CHECK(last.durationSource==DurationSource::Manual && last.duration==261333);
+    advance(65000,259640,{15211,259711,0,130});
+    CHECK(last.position==15211 && last.reported_duration()==259711 && (last.caps&Seek) && !last.uncertainStart);
+    clock={};last={};advance(1000,259640);
+    advance(10000,259640);CHECK(!clock.on_activity(last,{7000,9920,true},10000,232900));
+    advance(269797,259640);CHECK(clock.on_activity(last,{7000,269717,true},269797,232900));
+    CHECK(last.position==80 && last.anchor==ClockAnchor::AudioCycle && last.duration==259640 && !last.uncertainStart);
+    const auto previousLaps=last.estimatedLoops;
+    advance(529611,259640);CHECK(last.position==254 && last.estimatedLoops==previousLaps+1);
+    // Mid-song attachment with an all-zero SMTC timeline. Relative timing
+    // only, no metadata from the desktop. The first gap alone proves nothing.
+    clock={};last={};advance(16,0);advance(1078,205100);
+    advance(124953,205100);
+    CHECK(!clock.on_activity(last,{5000,124860,true},124953,0) && last.position==124937);
+    advance(245031,205100);CHECK(last.position==39915 && last.uncertainStart);
+    advance(330125,205100);CHECK(last.position==125009 && last.uncertainStart);
+    advance(330235,205100);
+    CHECK(clock.on_activity(last,{5000,330078,true},330235,0) && last.cycleMs==205218 &&
+          last.position==157 && last.anchor==ClockAnchor::AudioCycle && !last.uncertainStart);
+    Tick boundary=330078;
+    for(int i=0;i<24;++i) {
+        boundary+=i%2?205218:205017;
+        advance(boundary+250,205100);
+        CHECK(clock.on_activity(last,{5000,boundary,true},boundary+250,0) &&
+              last.position==250 && last.duration==205100 && !(last.caps&Seek));
+    }
+    return true;
+}
 static bool clock_tests() {
     PlaybackClock clock;
     Track track;
@@ -281,6 +361,233 @@ static bool clock_tests() {
     CHECK(!track.localClock && track.position==3900);
     observed(4519700,3970,205000);
     CHECK(track.localClock && track.position==9600);
+    // An update while CloudMusic keeps playing. The first metadata lookup
+    // after startup can complete much later than the empty SMTC sample.
+    clock={};track={};
+    missing(5000000,true,1.,325000);
+    CHECK(track.anchor==ClockAnchor::Joined && track.uncertainStart);
+    missing(5000000+12*325000+88266,true,1.,325000);
+    CHECK(track.position==88266 && track.estimatedLoops==12 && track.uncertainStart);
+    const auto first=ClockResume::capture(track,8988500);
+    CHECK(first.at==8988266 && !ClockResume::capture(track,8994000).at);
+    clock={};track={};missing(8996000,true,1.,0);
+    CHECK(first.restore(track,8996000,ClockAnchor::Restart));
+    CHECK(track.position==96000 && track.estimatedLoops==12 && track.uncertainStart);
+    missing(8997500,true,1.,325000);
+    CHECK(track.position==97500 && track.anchor==ClockAnchor::Restart);
+    CHECK(clock.align(track,320000,8997500));
+    CHECK(!track.uncertainStart && track.anchor==ClockAnchor::Manual);
+    auto carry=ClockResume::capture(track,8997600);
+    clock={};track={};missing(9005000,true,1.,0);
+    const auto fresh=track;
+    CHECK(carry.restore(track,9005000,ClockAnchor::Reconnect));
+    CHECK(track.position==2500 && !track.uncertainStart && track.anchor==ClockAnchor::Reconnect);
+    CHECK(!carry.restore(track,9005000,ClockAnchor::Reconnect));
+    missing(9005650,true,1.,325000);
+    CHECK(track.position==3150 && !track.uncertainStart);
+    missing(9005650+12*325000,true,1.,325000);
+    CHECK(track.position==3150 && track.estimatedLoops==24);
+    CHECK(!(track.caps&Seek) && !(track.caps&Repeat));
+    cycle(12906000,{5300,325100,0,42},0);
+    CHECK(track.position==5300 && track.anchor==ClockAnchor::Player && !track.uncertainStart);
+    CHECK(!ClockResume::capture(track,12906000).at && !carry.restore(track,12906000,ClockAnchor::Restart));
+    auto rejected=[&](Track next,Tick ms,ClockAnchor origin=ClockAnchor::Restart){
+        return !carry.restore(next,ms,origin) && !next.position;
+    };
+    CHECK(rejected(fresh,8997400) && rejected(fresh,9117600));
+    CHECK(rejected(fresh,9007600,ClockAnchor::Reconnect));
+    auto other=fresh;other.title+=L" (new)";CHECK(rejected(other,9005000));
+    other=fresh;other.source+=L"2";CHECK(rejected(other,9005000));
+    other=fresh;other.playing=false;CHECK(rejected(other,9005000));
+    other=fresh;other.rate=1.5;CHECK(rejected(other,9005000));
+    other=fresh;other.caps|=Seek;CHECK(rejected(other,9005000));
+    other=fresh;other.duration=330000;CHECK(rejected(other,9005000));
+    other=fresh;other.repeatKnown=true;CHECK(rejected(other,9005000));
+    other=fresh;other.player=L"QQ 音乐";CHECK(rejected(other,9005000));
+    clock={};track={};missing(13000000,false,1.,325000);
+    CHECK(clock.align(track,100000,13000000));
+    carry=ClockResume::capture(track,13000000);
+    clock={};track={};missing(13055000,false,1.,325000);
+    CHECK(carry.restore(track,13055000,ClockAnchor::Restart));
+    CHECK(track.position==100000 && track.time(13100000)==100000 && !track.uncertainStart);
+    tick(13056000,{0,0,-1,0},true,1.,nullptr,L"Real change",L"smtc/cloudmusic");
+    CHECK(track.anchor==ClockAnchor::TrackChange && !track.uncertainStart && !track.estimatedLoops);
+    // A short render gap can be a skip, output switch or a buffer refill.
+    // Only same-session, same-song periods are evidence for a local clock.
+    clock={};track={};missing(1000,true,1.,325000);
+    auto pulse=[&](Tick at,int length=325000,int lastCue=0,Tick session=900,bool brief=false) {
+        missing(at+430,true,1.,length);
+        return clock.on_activity(track,{session,at,brief},at+430,lastCue);
+    };
+    CHECK(!pulse(90000) && track.position==89430 && track.uncertainStart);
+    CHECK(!pulse(92000) && track.position==91430); // short interruption
+    CHECK(!pulse(417000,325000,0,93000)); // output/session changed
+    CHECK(!clock.on_activity(track,{93000,417000},417500));
+    CHECK(pulse(742310,325000,0,93000));
+    CHECK(track.position==430 && track.cycleMs==325310 && track.anchor==ClockAnchor::AudioCycle);
+    CHECK(!track.uncertainStart && !(track.caps&(Seek|Repeat)) && track.duration==325000);
+    missing(743400,true,1.,325000);
+    CHECK(track.position==1090 && track.time(744400)==2090 && track.cycleMs==325310);
+    CHECK(!clock.on_activity(track,{93000,744500},744400));
+    CHECK(!clock.on_activity(track,{93000,800000},804000));
+    CHECK(clock.align(track,78000,744000));
+    CHECK(!pulse(750000) && !pulse(1075000)); // retain deliberate correction
+    CHECK(track.anchor==ClockAnchor::Manual && track.position==84430);
+    missing(1080000,false,1.,325000);
+    missing(1090000,true,1.,325000);
+    CHECK(!pulse(1400000)); // no interval spanning a pause
+    cycle(1402000,{6000,325200,0,5},0);
+    CHECK(track.position==6000 && track.anchor==ClockAnchor::Player && !track.cycleMs);
+    CHECK(!clock.on_activity(track,{900,1401900},1402000));
+    // A new connection with no duration needs two *full* intervals. The
+    // last cue rejects bad timings but cannot supply a synthetic duration.
+    clock={};track={};missing(1000,true,1.,0);
+    CHECK(!pulse(60000,0,232000));
+    CHECK(!pulse(319600,0,232000) && !track.duration);
+    CHECK(pulse(579310,0,232000));
+    CHECK(track.position==430 && track.duration==259710 && !track.reported_duration());
+    CHECK(track.durationSource==DurationSource::ObservedCycle && track.infer_loop());
+    CHECK(track.time(839060)==40); // no first-lap hold after two observed periods
+    missing(580100,true,1.,0);
+    CHECK(track.position==790 && track.duration==259710);
+    carry=ClockResume::capture(track,580100);
+    clock={};track={};missing(592100,true,1.,0);
+    CHECK(carry.restore(track,592100,ClockAnchor::Restart) && track.duration==259710 && track.position==12790);
+    missing(593100,true,1.,259400);
+    CHECK(track.duration==259400 && track.durationSource==DurationSource::Metadata);
+    cycle(593200,{12345,259450,0,1},0);
+    CHECK(track.position==12345 && track.durationSource==DurationSource::Player && !track.localClock);
+    for(int last:{0,70000,260000}) {
+        clock={};track={};missing(1000,true,1.,0);
+        CHECK(!pulse(50000,0,last) && !pulse(310000,0,last) && !pulse(570000,0,last));
+        CHECK(!track.duration && track.position==569430);
+    }
+    clock={};track={};missing(1000,true,1.,0);
+    CHECK(!pulse(50000,0,232000) && !pulse(310000,0,232000) && !pulse(578000,0,232000));
+    CHECK(!track.duration);
+    clock={};track={};missing(1000,true,1.,0);
+    track.title=L"Previous fixture";missing(2000,true,1.,0);
+    CHECK(track.anchor==ClockAnchor::TrackChange);
+    CHECK(!pulse(261600,0,232000) && pulse(521450,0,232000));
+    CHECK(track.duration==259850 && track.position==430 && !(track.caps&Seek));
+    missing(521985,false,1.,0);
+    CHECK(track.position==535 && track.time(670000)==535 && !track.playing);
+    CHECK(!clock.on_activity(track,{900,521970},522000,232000));
+    missing(560000,true,1.,0);
+    CHECK(track.position==535);
+    missing(560300,true,1.,0);
+    CHECK(track.position==835 && !clock.on_activity(track,{900,560200},560300,232000));
+    // A track change followed by a pause cannot supply an interval start.
+    clock={};track={};missing(1000,true,1.,0);
+    track.title=L"Previous fixture";missing(2000,true,1.,0);
+    missing(50000,false,1.,0);missing(65000,true,1.,0);
+    CHECK(!pulse(261600,0,232000) && !pulse(521450,0,232000) && !track.duration);
+    track.title=L"Different recording";missing(522000,true,1.,0);
+    CHECK(!track.duration && !track.cycleMs && !track.position && !track.estimatedLoops);
+    clock={};track={};missing(1000,true,1.,0);
+    CHECK(clock.align(track,210000,1000));
+    CHECK(!pulse(51000,0,232000) && !pulse(311000,0,232000) && pulse(571000,0,232000));
+    CHECK(track.duration==260000 && track.position==430);
+    clock={};track={};missing(1000,true,1.,0);
+    CHECK(clock.align(track,65000,1000));
+    CHECK(!pulse(51000,0,232000) && !pulse(311000,0,232000) && !pulse(571000,0,232000));
+    CHECK(!track.duration && track.anchor==ClockAnchor::Manual);
+    // Mid-song attach, 33 timed rows, no timeline or duration. The first
+    // observed pair can recover phase but must not change the time range.
+    clock={};track={};missing(1000,true,1.,0);
+    CHECK(!pulse(57200,0,232900,900,true) && track.position==56630);
+    CHECK(pulse(316997,0,232900,900,true));
+    CHECK(track.position==430 && track.uncertainStart && !track.duration &&
+          track.anchor==ClockAnchor::CycleCandidate && track.cycleMs==259797);
+    CHECK(!track.infer_loop() && !track.repeating_locally() && !(track.caps&Seek));
+    missing(320000,true,1.,0);
+    CHECK(track.position==3003 && track.uncertainStart && !track.duration);
+    CHECK(pulse(576725,0,232900,900,true));
+    CHECK(track.position==430 && !track.uncertainStart && track.duration==259728 &&
+          track.anchor==ClockAnchor::AudioCycle && track.durationSource==DurationSource::ObservedCycle);
+    // One long gap is insufficient for early recovery. A mismatching second
+    // interval may not establish a length or repeatedly reset the phase.
+    for(int i=0;i<2;++i) {
+        clock={};track={};missing(1000,true,1.,0);
+        CHECK(!pulse(57200,0,232900,900,i==0) && !pulse(316997,0,232900,900,i!=0));
+        CHECK(track.anchor==ClockAnchor::Joined && !track.duration);
+    }
+    clock={};track={};missing(1000,true,1.,0);
+    CHECK(!pulse(57200,0,232900,900,true) && pulse(316997,0,232900,900,true));
+    CHECK(!pulse(587000,0,232900,900,true) && !track.duration && track.position==270433);
+    cycle(590000,{17200,259000,0,30},0);
+    CHECK(track.position==17200 && track.duration==259000 && track.anchor==ClockAnchor::Player &&
+          !track.uncertainStart && !track.cycleMs);
+    clock={};track={};missing(1000,true,1.,0);
+    CHECK(!pulse(57200,0,232900,900,true));
+    CHECK(clock.align(track,42000,60000));
+    CHECK(!pulse(316997,0,232900,900,true) && !pulse(576725,0,232900,900,true));
+    CHECK(track.anchor==ClockAnchor::Manual && !track.duration);
+    // A song change and its associated short audio gap may arrive in
+    // either order. A cutover gap isn't a second independent period.
+    clock={};track={};missing(1000,true,1.,0);
+    track.title=L"Other";missing(2000,true,1.,0);
+    CHECK(!pulse(2100,0,232900,900,true) && track.anchor==ClockAnchor::TrackChange);
+    CHECK(pulse(261700,0,232900,900,true) && track.anchor==ClockAnchor::CycleCandidate &&
+          !track.duration && track.uncertainStart);
+    track.title=L"Other again";missing(262700,true,1.,0);
+    CHECK(!track.position && !track.duration && !track.cycleMs && !clock.previousPulse.session);
+    CHECK(!pulse(521500,0,232900,900,true) && track.anchor==ClockAnchor::TrackChange);
+    // Minute check bypasses smoothing only for a new trustworthy sample.
+    clock={};track={};
+    tick(1000,{10000,230000,0,1});
+    tick(60999,{70119,230000,0,2});
+    CHECK(track.position==69999 && clock.checkAt==61000);
+    tick(61000,{70119,230000,0,3});
+    CHECK(track.position==70000 && clock.checkAt==61000); // same raw, new stamp
+    tick(62000,{0,0,-1,0});
+    CHECK(track.position==71000 && clock.checkAt==61000);
+    tick(63000,{69120,230000,3000,4});
+    CHECK(track.position==72000 && clock.checkAt==61000); // stale timestamp
+    tick(64000,{73050,230000,70,5});
+    CHECK(track.position==73120 && clock.checkAt==124000);
+    tick(65000,{74000,230000,0,6});
+    CHECK(track.position==74120);
+    tick(124000,{133000,230000,0,7});
+    CHECK(track.position==133000 && clock.checkAt==184000);
+    tick(124200,{5600,230000,0,8});
+    CHECK(track.position==5600); // large seek follows immediately
+    clock={};track={};
+    desk={};desk.duration=230000;desk.sampled=2000;desk.position=10000;
+    tick(2000,{},true,1.,&desk);
+    desk.sampled=62000;desk.position=69880;
+    tick(62000,{},true,1.,&desk);
+    CHECK(track.position==69880 && track.anchor==ClockAnchor::Desktop && !(track.caps&Seek));
+    clock={};track={};missing(1000,true,1.,0);
+    for(Tick now:{61000,121000,181000,241000,649516})missing(now,true,1.,0);
+    CHECK(track.position==648516 && !track.duration && track.uncertainStart);
+    Lyrics realGap;
+    for(int at:{250,78000,174000,232900})realGap.lines.push_back({at,at+5000,L"Cue"});
+    CHECK(realGap.past_local_lyrics(track,648516) && !realGap.past_local_lyrics(track,277899));
+    realGap.timed=false;CHECK(!realGap.past_local_lyrics(track,648516));realGap.timed=true;
+    // Optional user-supplied duration survives a blank timeline, but can
+    // neither grant seek nor mask a new player timeline or a song change.
+    CHECK(!clock.align(track,250000,650000,210000) && !clock.align(track,0,650000,500));
+    CHECK(!clock.align(track,0,650000,0) && !track.duration && track.position==648516);
+    CHECK(clock.align(track,78000,650000,259800));
+    missing(656000,true,1.,243200);
+    CHECK(track.position==84000 && track.duration==259800 && !track.reported_duration() &&
+          track.durationSource==DurationSource::Manual && !(track.caps&Seek));
+    missing(834000,true,1.,0);
+    CHECK(track.position==2200 && track.estimatedLoops==1);
+    carry=ClockResume::capture(track,834000);
+    clock={};track={};missing(839000,true,1.,0);
+    CHECK(carry.restore(track,839000,ClockAnchor::Restart) && track.position==7200 &&
+          track.duration==259800 && track.durationSource==DurationSource::Manual);
+    CHECK(clock.align(track,5500,840000,0) && !track.duration && !track.estimatedLoops);
+    CHECK(clock.align(track,5500,841000,259800));
+    cycle(842000,{11000,260000,0,10},0);
+    CHECK(track.position==11000 && track.duration==260000 && track.reported_duration()==260000 &&
+          !clock.align(track,44000,843000,265000));
+    clock={};track={};missing(1000,true,1.,0);
+    CHECK(clock.align(track,9500,1100,300000));
+    track.title=L"Previous";missing(1500,true,1.,0);
+    CHECK(!track.duration && !track.position && track.anchor==ClockAnchor::TrackChange);
     return true;
 }
 static bool transport_tests() {
@@ -366,6 +673,10 @@ static bool transport_tests() {
     CHECK(parse_clock_pair(L"1:01:00.12 / -0:14.001",elapsed,total) && elapsed==3660120 && total==3674121);
     CHECK(!parse_clock_pair(L"1:86 / 2:59",elapsed,total) && !parse_clock_pair(L"3 / 87",elapsed,total));
     CHECK(!parse_clock_pair(L"4:00 / 3:15",elapsed,total) && !parse_clock_pair(L"00:00 / 00:00",elapsed,total));
+    CHECK(parse_alignment(L" 1：28 ",325000)==88000 && parse_alignment(L"0:00",0)==0);
+    CHECK(parse_alignment(L"1:00:02.35",0)==3602350 && parse_alignment(L"5:24.999",325000)==324999);
+    CHECK(!parse_alignment(L"5:25",325000) && !parse_alignment(L"0:60",0) && !parse_alignment(L"5:2",0));
+    CHECK(!parse_alignment(L"-1:21",0) && !parse_alignment(L"88",0) && !parse_alignment(L"24:00:00",0));
     PlayerWindow window{nullptr,0,L"foobar2000.exe",L"foobar2000"};
     auto caption=caption_track(window,L"Sample Artist - [A Test #03] Demo Title [foobar2000 v2.24]");
     CHECK(caption && caption->title==L"Demo Title" && caption->artist==L"Sample Artist" &&
@@ -608,6 +919,10 @@ static bool art_tests(fs::path const& dir){
 static bool settings_tests(fs::path const& dir){
     Preferences first;
     first.root=dir / L"prefs";
+    CHECK(first.get(L"edgeGlow")==1 && first.get(L"waveStyle")==0 && first.get(L"fitFloat")==1);
+    first.set(L"barFinish",2);first.set(L"waveStyle",2);first.set(L"edgeStyle",2);
+    first.set(L"edgePower",48);first.set(L"waveHeight",123);first.set(L"fitFloat",0);
+    first.set(L"autoLimit",432);first.set(L"smoothWidth",0);
     first.set(L"width",10000);
     first.set(L"position",3);first.set(L"freeX",-1210);
     first.textFamily=L"Microsoft YaHei UI";first.set(L"fontScale",500);first.set(L"captionScale",180);
@@ -641,6 +956,11 @@ static bool settings_tests(fs::path const& dir){
     CHECK(first.get(L"wheel")==1 && first.get(L"width")==720 && first.get(L"scene")==28);
     CHECK(first.save());
     Preferences second;second.root=first.root;second.load();
+    CHECK(second.get(L"barFinish")==2 && second.get(L"waveStyle")==2 && second.get(L"edgeStyle")==2);
+    CHECK(second.get(L"edgePower")==48 && second.get(L"waveHeight")==123 && second.get(L"fitFloat")==0);
+    CHECK(second.get(L"autoLimit")==432 && !second.get(L"smoothWidth") && second.get(L"lastWidth")==720);
+    second.set(L"width",0);CHECK(second.get(L"lastWidth")==720);
+    second.set(L"width",720);
     CHECK(second.folders==first.folders && second.pinned==first.pinned);
     CHECK(second.components==first.components);
     CHECK(first.shortcuts==second.shortcuts);
@@ -722,6 +1042,26 @@ static bool placement_tests() {
     d.shell=reinterpret_cast<HWND>(uintptr_t(1));
     Blocked taken={box(-1320,1032,660,48),box(-325,1032,325,48)};
     auto slot=capsule_slot(d,taken,340,0,0,0);
+    WidthMotion tween;
+    tween.aim(0,230,495);
+    CHECK(tween.pending() && !tween.advance(50,false,true) && tween.span==230);
+    CHECK(tween.advance(140,false,true) && tween.span>230 && tween.span<495);
+    const auto locked=tween.span;
+    tween.aim(0,230,185);
+    CHECK(!tween.advance(700,true,true) && tween.span==locked);
+    CHECK(!tween.advance(800,false,true) && tween.span==locked);
+    CHECK(tween.advance(1100,false,true) && tween.span==185 && !tween.pending());
+    tween.aim(0,185,499);CHECK(tween.advance(1101,false,false) && tween.span==499);
+    tween.aim(2,360,440);CHECK(tween.span==360 && tween.advance(1110,false,false) && tween.span==440);
+    // A short line could fit the first gap on the left but a longer line
+    // would require the second one. Reserve the lane once for both.
+    Blocked split={box(-1630,1032,280,48),box(-520,1032,200,48),box(-300,1032,300,48)};
+    RECT contact{};
+    for(int n=96;n<=640;n+=17) {
+        auto stable=capsule_slot(d,split,n,0,0,0,640);
+        CHECK(stable.inside && width(stable.rect)==n && stable.rect.right==-526);
+        for(auto blocked:split)CHECK(!IntersectRect(&contact,&blocked,&stable.rect));
+    }
     Slot edge=slot;
     fit_edges(edge,d,taken,true,true);
     CHECK(edge.rect.left==d.tray.left && edge.rect.top==d.tray.top && edge.rect.bottom==d.tray.bottom);
@@ -788,6 +1128,7 @@ static bool placement_tests() {
 }
 int main() {
     Apartment apt;
+    if(!queue_tests())return 1;
     auto dir=exe_path().parent_path()/L"fixtures";
     if(!transport_tests() || !cue_tests() || !storage_tests(dir) || !art_tests(dir) || !settings_tests(dir) || !placement_tests() || !spotify_tests(dir))return 1;
     std::printf("native: %d assertions passed\n",assertions);

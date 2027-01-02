@@ -153,14 +153,98 @@ static int test(SMTC const& s, bool passive, ws::RandomAccessStreamReference con
     return 0;
 }
 
+// A real manager is torn down and rebuilt while only our silent publisher
+// continues playing. Desktop adapters in this test are inert stubs above.
+static int restart_test(SMTC const& s) {
+    Options opts;
+    opts.allowOther=true;opts.desktop=true;opts.pinned=L"fixture/not-selected";
+    MediaService before;
+    before.start(opts);
+    auto select=[&] {
+        auto state=before.read();
+        for(auto const& item:state->sources) {
+            auto name=lower(item.app);
+            if(name==L"xmediabar.test.cloudmusic.restart" || name==L"xmbcloudmusicclockfixture.exe" ||
+               name==lower(exe_path().wstring())){opts.pinned=item.key;return true;}
+        }
+        return false;
+    };
+    if(!pump(select))return 40;
+    before.configure(opts);
+    if(!pump([&] {
+        auto t=before.read()->track;
+        return t.title==L"XMB fixture 金" && t.playing && t.can_align() && t.uncertainStart;
+    }))return 41;
+    auto original=before.read()->track;
+    if(!before.read()->fields.readAt || before.read()->fields.timeline.raw!=0 ||
+       before.read()->fields.timeline.duration!=0 || before.read()->fields.seek ||
+       before.read()->diagnosticSample.raw!=-1)return 50;
+    before.duration_hint(original,325000);
+    if(!pump([&]{return before.read()->track.duration==325000;}))return 42;
+    before.queue({Control::AlignLyrics,323000,original.source,original.identity(),ticks()});
+    if(!pump([&]{return before.read()->track.anchor==ClockAnchor::Manual;}))return 43;
+    auto saved=ClockResume::capture(before.read()->track,ticks());
+    if(!saved.at)return 44;
+    before.close();
+    if(!pump([&]{return ticks()>=saved.at+2450;}))return 45;
+    MediaService after;
+    after.start(opts,saved);
+    if(!pump([&]{return after.read()->track.anchor==ClockAnchor::Restart;}))return 46;
+    after.duration_hint(original,325000);
+    if(!pump([&]{return after.read()->track.duration==325000;}))return 47;
+    auto next=after.read()->track;
+    auto predicted=int((saved.position+next.sampled-saved.at)%325000);
+    if(next.identity()!=original.identity() || next.uncertainStart || (next.caps&Seek) ||
+       std::abs(next.position-predicted)>40)return 48;
+    auto display=s.DisplayUpdater();
+    display.MusicProperties().Title(L"XMB replacement");display.Update();
+    if(!pump([&]{auto t=after.read()->track;return t.title==L"XMB replacement" &&
+        t.position<2500 && !t.duration && t.anchor==ClockAnchor::TrackChange;}))return 49;
+    auto newSong=after.read()->track;
+    after.queue({Control::AlignLyrics,79000,newSong.source,newSong.identity(),ticks(),259800});
+    if(!pump([&]{auto t=after.read()->track;return t.anchor==ClockAnchor::Manual &&
+        t.durationSource==DurationSource::Manual && t.duration==259800 && t.position>=79000 && !(t.caps&Seek);}))return 51;
+    after.close();
+    std::puts("SMTC restart passed: two independent media workers, crossed 5:25 boundary, dropped clock on song change.");
+
+    // This is our own running SMTC publisher. Inject only gap timestamps
+    // into the public service input, using the real monotonic clock and the
+    // exact same asynchronous reads used while the app is playing.
+    MediaService live;
+    live.start(opts);
+    if(!pump([&]{auto t=live.read()->track;return t.title==newSong.title &&
+        t.observe_cycles() && !t.duration && t.anchor==ClockAnchor::Joined;}))return 52;
+    const auto begin=ticks();
+    for(int i=0;i<3;++i) {
+        const Tick edge=begin+300+31000*i;
+        if(!pump([&]{return ticks()>=edge;},34000))return 53;
+        live.activity(newSong,{begin,edge,true},24500);
+        if(!pump([&] {
+            auto t=live.read()->track;
+            if(t.title!=newSong.title || (t.caps&Seek) || t.reported_duration())return false;
+            if(!i)return t.sampled>=edge && !t.duration && t.uncertainStart;
+            if(t.anchoredAt!=edge || t.time(ticks())>2000)return false;
+            return i==1?t.anchor==ClockAnchor::CycleCandidate && t.uncertainStart && !t.duration:
+                t.anchor==ClockAnchor::AudioCycle && !t.uncertainStart && t.duration==31000;
+        }))return 54+i;
+    }
+    display.MusicProperties().Title(L"XMB subsequent");display.Update();
+    if(!pump([&]{auto t=live.read()->track;return t.title==L"XMB subsequent" &&
+        !t.duration && !t.cycleMs && t.anchor==ClockAnchor::TrackChange;}))return 57;
+    live.close();
+    std::puts("SMTC empty timeline: first pair realigned lyrics, two complete periods confirmed duration, next song clean.");
+    return 0;
+}
+
 int wmain(int argc, wchar_t** argv) {
     try {
         winrt::init_apartment();
         if (argc>1 && wstring_view(argv[1])==L"--passive") return test(nullptr,true);
         bool delay=argc==2 && wstring_view(argv[1])==L"--delayed-image";
         bool lateControls=argc==2 && wstring_view(argv[1])==L"--delayed-controls";
-        if (!delay && !lateControls && (argc!=2 || wstring_view(argv[1])!=L"--own-session")) return 64;
-        SetCurrentProcessExplicitAppUserModelID(delay?L"XMediaBar.Test.LateImage":lateControls?L"XMediaBar.Test.LateControls":L"XMediaBar.Test.Fixture");
+        bool restart=argc==2 && wstring_view(argv[1])==L"--clock-restart";
+        if (!restart && !delay && !lateControls && (argc!=2 || wstring_view(argv[1])!=L"--own-session")) return 64;
+        SetCurrentProcessExplicitAppUserModelID(restart?L"XMediaBar.Test.CloudMusic.Restart":delay?L"XMediaBar.Test.LateImage":lateControls?L"XMediaBar.Test.LateControls":L"XMediaBar.Test.Fixture");
         HWND h=CreateWindowW(L"STATIC",L"XMediaBar Test",WS_OVERLAPPEDWINDOW,0,0,160,90,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
         if (!h) return 1;
         auto interop=winrt::get_activation_factory<SMTC,ISystemMediaTransportControlsInterop>();
@@ -187,10 +271,10 @@ int wmain(int argc, wchar_t** argv) {
         if(!delay)display.Thumbnail(cover);
         display.Update();
         wm::SystemMediaTransportControlsTimelineProperties tl;
-        tl.StartTime(0s); tl.MinSeekTime(0s); tl.EndTime(180s); tl.MaxSeekTime(180s); tl.Position(12s);
+        tl.StartTime(0s); tl.MinSeekTime(0s); tl.EndTime(restart?0s:180s); tl.MaxSeekTime(restart?0s:180s); tl.Position(restart?0s:12s);
         s.UpdateTimelineProperties(tl);
-        s.PlaybackStatus(wm::MediaPlaybackStatus::Paused);
-        int code=delay?test(s,false,cover):test(s,false,nullptr,lateControls);
+        s.PlaybackStatus(restart?wm::MediaPlaybackStatus::Playing:wm::MediaPlaybackStatus::Paused);
+        int code=restart?restart_test(s):delay?test(s,false,cover):test(s,false,nullptr,lateControls);
         s.PlaybackStatus(wm::MediaPlaybackStatus::Closed);
         s.IsEnabled(false);
         DestroyWindow(h);

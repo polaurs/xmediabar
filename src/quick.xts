@@ -1,0 +1,94 @@
+import * as g from "xframe/graphics";
+import * as b from "./host";
+import * as u from "./ui";
+import * as icon from "./icons";
+import * as finish from "./finish";
+
+fn card(p: u.Ui, left: f32, desktop: boolean): void {
+  let title = "展开卡片";
+  let action = "panel";
+  let on = b.at("requested", 1) != 0;
+  if (desktop) { title = "桌面卡片"; action = "card"; on = b.at("requested", 2) != 0; }
+  const hover = u.hit(p, action, 0, left, 12, 160, 80);
+  let color = p.ink;
+  let a: f32 = 0.064;
+  if (on) { color = p.accent; a = 0.14; }
+  if (hover) { a = a + 0.09; }
+  g.rect(p.c, left, 12, 160, 80, 12, 0, color, a);
+  if (on) { u.glyph(p, icon.check, left + 144, 28, 11, color, 1); }
+  const cx = left + 80;
+  if (desktop) {
+    g.rect(p.c, cx - 30, 23, 60, 31, 4, 1.25, color, 0.83);
+    g.line(p.c, cx, 54, cx, 59, 2, color, 0.7);
+    g.line(p.c, cx - 11, 59, cx + 11, 59, 1.5, color, 0.78);
+    g.rect(p.c, cx - 21, 31, 42, 15, 5, 0, color, 0.18);
+    g.oval(p.c, cx - 13, 38.5, 3.5, 3.5, 0, color, 0.78);
+    g.rect(p.c, cx - 6, 35.5, 21, 2, 1, 0, color, 0.8);
+    g.rect(p.c, cx - 6, 39.8, 13, 2, 1, 0, color, 0.5);
+  } else {
+    g.rect(p.c, cx - 35, 23, 70, 36, 6, 0, color, 0.077);
+    u.art(p, cx - 30, 29, 24, 12, 0);
+    g.oval(p.c, cx - 18, 41, 2.5, 2.5, 0, p.base, 0.94);
+    g.rect(p.c, cx, 32, 27, 2.4, 1, 0, color, 0.83);
+    g.rect(p.c, cx, 38, 19, 2, 1, 0, color, 0.45);
+    g.rect(p.c, cx, 48, 29, 1.5, 1, 0, color, 0.29);
+    g.rect(p.c, cx, 48, 13, 1.5, 1, 0, color, 0.89);
+  }
+  u.label(p, title, left, 61, 160, 26, 13.3, 9, color, 1);
+}
+
+fn item(p: u.Ui, left: f32, top: f32, glyph: string, label: string, key: string, value: i32, on: boolean, arrow: boolean): void {
+  const over = u.hit(p, key, value, left, top, 160, 34);
+  let a: f32 = 0;
+  let ink = p.ink;
+  if (on) { a = 0.095; ink = p.accent; }
+  if (over) { a = a + 0.091; }
+  if (a > 0) { g.rect(p.c, left, top, 160, 34, 9, 0, ink, a); }
+  u.glyph(p, glyph, left + 19, top + 17, 13.5, ink, 0.85);
+  u.label(p, label, left + 36, top, 105, 34, 13, 0, ink, 0.97);
+  if (on) { u.glyph(p, icon.check, left + 142, top + 17, 10.5, ink, 0.97); }
+  else if (arrow) { u.glyph(p, icon.right, left + 144, top + 17, 10, ink, 0.6); }
+}
+
+fn rule(p: u.Ui, y: f32): void { g.line(p.c, 20, y, 332, y, 1, p.ink, 0.09); }
+
+const modes: Array<string> = ["任务栏", "灵动岛", "下居中", "悬浮", "悬浮球"];
+
+export fn draw(p: u.Ui): void {
+  g.gradient(p.c, 0, 0, p.w, p.h, 18, u.mix(p.base, p.tone, 0.073), p.base, 0.985, false);
+  g.rect(p.c, 0.5, 0.5, p.w - 1, p.h - 1, 18, 1, p.ink, 0.17);
+  card(p, 12, false);
+  card(p, 180, true);
+  for (let i: i32 = 0; i < 4; i++) {
+    finish.tile(p, 12 + (i as f32) * 83.5, 100, 77.5, 57, i, true);
+  }
+  item(p, 12, 165, icon.volume, "显示频谱", "quickSpectrum", 0, b.flag("barSpectrum") && b.flag("spectrum"), !b.flag("spectrum"));
+  item(p, 180, 165, icon.heart, "显示红心", "barHeart", -10000, b.flag("barHeart"), false);
+  item(p, 12, 202, icon.brightness, "玻璃边光", "edgeGlow", -10000, b.flag("edgeGlow"), false);
+  if (b.get("quickOrigin") == 6 && b.get("mode") == 4) {
+    item(p, 180, 202, icon.loop, "悬浮球进度", "orbRing", -10000, b.flag("orbRing"), false);
+  } else if (b.get("quickOrigin") == 6) {
+    item(p, 180, 202, icon.resize, "逐句自适应", "fitFloat", -10000, b.flag("fitFloat"), false);
+  } else {
+    const auto = b.get("width") == 0;
+    let move: i32 = 0;
+    if (auto) { move = 1; }
+    item(p, 180, 202, icon.resize, "逐句自适应", "widthMode", move, auto, false);
+  }
+  rule(p, 244);
+  for (let i: usize = 0; i < modes.length; i++) {
+    u.chip(p, "mode", i as i32, modes[i], 12 + (i as f32) * 66.6, 254, 61.6, 30, b.get("mode") == (i as i32));
+  }
+  item(p, 12, 292, icon.source, "播放器", "settings", 1, false, true);
+  item(p, 180, 292, icon.gear, "外观设置", "studio", 7, false, true);
+  item(p, 12, 327, icon.full, "全屏歌词", "focus", 0, b.at("requested", 3) != 0, false);
+  item(p, 180, 327, icon.note, "听歌识曲", "identify", 0, false, true);
+  item(p, 12, 362, icon.games, "游戏模式", "toggleGame", 0, b.flag("game"), false);
+  item(p, 180, 362, icon.options, "更多", "quickMore", 0, false, true);
+  rule(p, 401);
+  if (b.flag("canAlign")) { item(p, 12, 401, icon.clock, "校准本地进度", "alignClock", 0, false, false); }
+  else { item(p, 12, 401, icon.lyrics, "歌词设置", "settings", 2, false, false); }
+  if (b.flag("telemetry") && b.flag("hasTrack")) {
+    item(p, 180, 401, icon.pen, "标记歌词错位", "diagMark", 0, false, false);
+  } else { item(p, 180, 401, icon.brightness, "频谱与光效", "studio", 8, false, false); }
+}

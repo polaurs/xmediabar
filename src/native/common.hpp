@@ -105,7 +105,14 @@ struct Source {
     bool playing = false, browser = false, music = false;
 };
 enum Permission : int { Toggle = 1, Previous = 2, Next = 4, Seek = 8, Repeat = 16, Shuffle = 32, Favorite = 64 };
-enum class DurationSource { Player, Desktop, Metadata, SeekLimit };
+enum class DurationSource { Player, Desktop, Metadata, SeekLimit, ObservedCycle, Manual, NetEaseQueue };
+// The position can keep advancing locally long after its original anchor.
+// Keep the two concepts separate so an inferred lap never proves a start time.
+enum class ClockAnchor { None, Joined, TrackChange, Player, Desktop, Replay, Manual, Restart, Reconnect, AudioCycle, CycleCandidate };
+struct ActivityPulse {
+    Tick session=0, resumed=0;
+    bool brief=false;
+};
 struct Track {
     wstring source, app, player, title, artist, album;
     int duration = 0, position = 0;
@@ -119,10 +126,23 @@ struct Track {
     // different from a player explicitly reporting "repeat off".
     bool repeatKnown=false, localClock=false;
     uint32_t estimatedLoops=0;
+    ClockAnchor anchor=ClockAnchor::None;
+    bool uncertainStart=false;
+    Tick anchoredAt=0;
+    int cycleMs=0;
     bool can_align() const { return localClock && !(caps&Seek) && !title.empty(); }
+    bool observe_cycles() const {
+        return can_align() && playing && player==L"网易云音乐" && source.starts_with(L"smtc/") &&
+            (repeat==1 || (!repeatKnown && !repeat && !(caps&Repeat))) &&
+            (!duration || duration>=30000) && durationSource!=DurationSource::SeekLimit;
+    }
     bool infer_loop() const {
         return localClock && !repeatKnown && !repeat && !(caps&Repeat) &&
             duration>0 && durationSource!=DurationSource::SeekLimit;
+    }
+    bool repeating_locally() const {
+        return infer_loop() && (estimatedLoops || anchor==ClockAnchor::AudioCycle ||
+            durationSource==DurationSource::ObservedCycle);
     }
     int reported_duration() const {
         return durationSource==DurationSource::Player || durationSource==DurationSource::Desktop?duration:0;
@@ -135,7 +155,7 @@ struct Track {
         const double current=projected(now);
         // A repeat-one session may not publish a new timeline when it wraps.
         // Keep the overshoot, including when a sleeping UI misses several loops.
-        if (playing && sampled && (repeat==1 || (estimatedLoops && infer_loop())) && duration>0 && current>=duration)
+        if (playing && sampled && (repeat==1 || repeating_locally()) && duration>0 && current>=duration)
             return int(std::fmod(current,double(duration)));
         return int(clamp(current, 0., duration ? double(duration) : double(INT_MAX)));
     }
@@ -149,6 +169,27 @@ struct TimelineSample {
     int seekLimit=0;
     bool republished=false;
 };
+// Only the timing state needed to continue one blank CloudMusic timeline.
+// No song text, artwork, player permissions, lyric offsets or diagnostic IDs.
+struct ClockResume {
+    enum class LocalLength : uint32_t { None, Observed, Manual };
+    wchar_t key[17]{};
+    Tick at=0;
+    int position=0,duration=0;
+    double rate=1;
+    uint32_t loops=0,playing=0,uncertain=0,canWrap=0;
+    LocalLength localLength=LocalLength::None;
+    static ClockResume capture(Track const& track,Tick now);
+    bool restore(Track& track,Tick now,ClockAnchor reason) const;
+};
+// Latest public session fields for the in-app source inspector. No history,
+// device identifiers or logging. Unknown and explicitly disabled differ.
+struct SessionFields {
+    TimelineSample timeline{};
+    Tick readAt=0;
+    int repeat=-1,shuffle=-1,rateMilli=0;
+    bool seek=false;
+};
 struct MediaState {
     Track track;
     vector<Source> sources;
@@ -158,17 +199,23 @@ struct MediaState {
     int sessionCount = 0;
     HRESULT error = S_OK;
     TimelineSample diagnosticSample;
+    SessionFields fields;
 };
 enum class Control { Toggle, Previous, Next, Seek, Repeat, Shuffle, Favorite, Refresh, AlignLyrics };
 struct Request {
     Control control;
     int value = 0;
     wstring target, identity;
+    Tick issuedAt=0;
+    // AlignLyrics only. No value keeps the current length, 0 clears a
+    // manual duration. Never sent to a player or used as a seek limit.
+    std::optional<int> manualDuration{};
 };
 struct Options {
     bool allowOther = false, desktop = true, beefweb = false, lx = false;
     wstring pinned;
     bool diagnostics=false;
+    bool cloudQueue=false;
 };
 struct Provider {
     wstring name;
@@ -188,14 +235,19 @@ struct PlaybackClock {
     int raw=-1, desktopRaw=-1, seekTarget=-1;
     int endOverrun=0;
     int64_t stamp=0;
-    Tick boundAt=0, desktopAt=0, seekUntil=0, rawSince=0, desktopSince=0;
+    Tick boundAt=0, desktopAt=0, seekUntil=0, rawSince=0, desktopSince=0, checkAt=0;
     int lastLimit=0;
     Tick limitSince=0;
     bool emptyRange=false;
+    ActivityPulse previousPulse;
+    int candidateMs=0;
+    Tick cycleStart=0;
     unsigned gaps=0;
-    void apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now, int metadataMs=0);
+    void apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now,
+               int metadataMs=0,int queueMs=0);
     void seek(int ms, Tick now) { seekTarget=ms;seekUntil=now+2000; }
-    bool align(Track& track,int position,Tick now);
+    bool align(Track& track,int position,Tick now,std::optional<int> manualDuration={});
+    bool on_activity(Track& track,ActivityPulse pulse,Tick now,int lastCue=0);
 };
 
 class MediaService {
@@ -204,9 +256,10 @@ class MediaService {
 public:
     MediaService();
     ~MediaService();
-    void start(Options const& options);
+    void start(Options const& options,ClockResume resume={});
     void configure(Options const& options);
     void duration_hint(Track const& track, int length);
+    void activity(Track const& track,ActivityPulse pulse,int lastCue);
     void queue(Request request);
     shared_ptr<const MediaState> read() const;
     void close();

@@ -181,6 +181,55 @@ void App::register_keys() {
     }
     hotkeys=true;
 }
+// A non-modal XFrame tool window allows live material changes while the
+// player keeps repainting. The native menu remains available through More
+// and from the tray, including when every capsule is hidden or click-through.
+void App::show_quick(int origin,POINT at) {
+    if((origin!=Bar && origin!=Float) || (quiet && !exercise) || inDialog)return;
+    if(views[Quick].visible){activate(Quick,false);return;}
+    if(menuOpen)return;
+    quickPoint=at;quickOrigin=origin;
+    activate(Quick,true);
+    quick_layout();
+    if(views[Peek].visible)activate(Peek,false);
+}
+void App::quick_layout() {
+    auto& menu=views[Quick];
+    auto& source=views[quickOrigin];
+    if(!source.visible || sleeping){activate(Quick,false);return;}
+    auto const& d=display(screen_at(quickPoint,prefs.get(L"monitor")));
+    const float z=min({d.dpi/96.f,width(d.work)/368.f,height(d.work)/452.f});
+    const int w=px(352,z),h=px(436,z),gap=px(7,z);
+    const auto& r=source.rect;
+    int x=quickPoint.x-w/2;
+    int y=r.top-gap-h;
+    if(y<d.work.top && d.work.bottom-r.bottom>r.top-d.work.top)y=r.bottom+gap;
+    if(quickOrigin==Bar && isVertical) {
+        x=d.edge==Edge::Left?r.right+gap:r.left-w-gap;
+        y=quickPoint.y-h/2;
+    }
+    menu.place(clamp_rect(box(x,y,w,h),d.work),z,true);
+}
+void App::quick_key(WPARAM key) {
+    auto& v=views[Quick];
+    if(key==VK_ESCAPE){activate(Quick,false);return;}
+    const int count=int(v.hits.size());
+    if(!count)return;
+    if(key==VK_RETURN || key==VK_SPACE) {
+        if(quickFocus>=0 && quickFocus<count) {
+            auto hit=v.hits[quickFocus];
+            if(hit.binding==target(hit.action,hit.value))post(hit.action,hit.value,Quick);
+        }
+        return;
+    }
+    if(key!=VK_UP && key!=VK_DOWN && key!=VK_LEFT && key!=VK_RIGHT && key!=VK_TAB)return;
+    const bool back=key==VK_UP || key==VK_LEFT || (key==VK_TAB && (GetKeyState(VK_SHIFT)&0x8000));
+    if(quickFocus<0 || quickFocus>=count)quickFocus=back?count-1:0;
+    else quickFocus=(quickFocus+(back?-1:1)+count)%count;
+    auto const& box=v.hits[quickFocus].rect;
+    v.mx=(box.left+box.right)/2;v.my=(box.top+box.bottom)/2;v.over=true;v.dirty=true;
+}
+
 void App::context(int origin,POINT pt) {
     if(menuOpen || quiet)return;
     HMENU menu=CreatePopupMenu();
@@ -214,6 +263,7 @@ void App::context(int origin,POINT pt) {
     add(L"切换媒体源…",L"settings",1);
     add(L"找不到歌名？查看连接指引…",L"guide");
     add(L"选择本地歌词…",L"file",0,false,!identity.empty());
+    if(get(L"canAlign"))add(L"校准本地进度…",L"alignClock");
     if(diagnostics.enabled() && !identity.empty())add(L"标记歌词错位",L"diagMark");
     add(L"听歌识曲 · 打开 Shazam 网页…",L"identify");
     add(L"音量合成器…",L"settings",3);
@@ -247,6 +297,17 @@ void App::handle_wheel(int index,int delta,bool shift) {
 }
 LRESULT App::message(int index,UINT msg,WPARAM wp,LPARAM lp,HWND sender) {
     auto& v=views[index];HWND h=sender?sender:v.window;
+    if(views[Quick].visible) {
+        if(index==Quick) {
+            if((msg==WM_ACTIVATE && LOWORD(wp)==WA_INACTIVE) || msg==WM_CANCELMODE || msg==WM_RBUTTONUP) {
+                activate(Quick,false);return 0;
+            }
+            if(msg==WM_KEYDOWN){quick_key(wp);return 0;}
+            if(msg==WM_MOUSEMOVE)quickFocus=-1;
+            if(msg==WM_MOUSEWHEEL || msg==WM_MBUTTONUP)return 0;
+        } else if(msg==WM_LBUTTONDOWN || msg==WM_RBUTTONDOWN || msg==WM_MBUTTONDOWN ||
+                  msg==WM_DISPLAYCHANGE || msg==WM_POWERBROADCAST || msg==TrayMessage)activate(Quick,false);
+    }
     if(capsulePress.origin>=0){
         if(msg==WM_KEYDOWN && wp==VK_ESCAPE){end_capsule({},true);return 0;}
         if(msg==WM_DISPLAYCHANGE || msg==WM_RBUTTONDOWN || msg==WM_LBUTTONDOWN ||
@@ -292,7 +353,7 @@ LRESULT App::message(int index,UINT msg,WPARAM wp,LPARAM lp,HWND sender) {
         case WM_ENDSESSION:if(wp){prefs.save();rearmOnExit=false;run=false;}return 0;
         case WM_CLOSE:post(L"close",0,index);return 0;
         case WM_MOUSEACTIVATE:
-            if(index!=Settings && index!=Focus)return MA_NOACTIVATE;
+            if(index!=Settings && index!=Focus && index!=Quick)return MA_NOACTIVATE;
             break;
         case WM_KEYDOWN:{
             if(lp&(1LL<<30))return 0;
@@ -374,7 +435,7 @@ LRESULT App::message(int index,UINT msg,WPARAM wp,LPARAM lp,HWND sender) {
                 if(v.pressed.action==L"range")post(L"range",v.pressed.value*10001+fraction(v.pressed,v.mx),index);
                 if(v.pressed.action==L"mixSet" && std::abs(p.x-v.previous.x)>=3)
                     post(L"mixDrag",(v.pressed.value+1)*10001+fraction(v.pressed,v.mx),index);
-                if(draggable(v.pressed) && index!=Game && index!=Peek && !(index==Bar && prefs.get(L"barLock")) &&
+                if(draggable(v.pressed) && index!=Quick && index!=Game && index!=Peek && !(index==Bar && prefs.get(L"barLock")) &&
                    !(index==Float && prefs.get(L"floatLock")) && !(index==Deck && prefs.get(L"deckLock")) &&
                    !(index==Card && (prefs.get(L"cardLock") || autoCard)) &&
                    !(index==Focus && prefs.get(L"fullscreen")) &&
@@ -434,7 +495,10 @@ LRESULT App::message(int index,UINT msg,WPARAM wp,LPARAM lp,HWND sender) {
             break;
         case WM_RBUTTONUP:{
             if(wp&MK_SHIFT){post(L"settings",index==Float?9:0,index);return 0;}
-            POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}; ClientToScreen(h,&p);context(index,p);return 0;
+            POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}; ClientToScreen(h,&p);
+            if(index==Bar || index==Float)show_quick(index,p);
+            else if(index!=Quick)context(index,p);
+            return 0;
         }
         case WM_MBUTTONUP:if(prefs.get(L"middleClick"))post(L"toggle",0,index);return 0;
         case WM_MOUSEWHEEL:{

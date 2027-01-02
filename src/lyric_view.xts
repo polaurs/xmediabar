@@ -51,6 +51,14 @@ export fn cylinder(p: u.Ui, x: f32, y: f32, w: f32, h: f32, main: f32, focus: bo
   const live = b.get("row");
   const preview = b.at("browseRow", p.id);
   const browsing = preview >= 0 && preview < count && b.flag("timed");
+  if (!browsing && b.flag("waitingForClock")) {
+    const center = y + h * 0.5;
+    b.hit(p.id, x, y, w, h, "lyricPad", 36);
+    u.label(p, "等待播放进度", x, center - 49, w, 30, 17, 9, p.ink, 1);
+    u.label(p, "网易云暂未提供时间轴，可选一句歌词对齐。", x, center - 17, w, 24, 12, 8, p.ink, 0.69);
+    u.chip(p, "browse", 0, "选择正在唱的句子", x + w * 0.5 - 74, center + 20, 148, 32, true);
+    return;
+  }
   let index = live;
   let height = h;
   if (browsing) {

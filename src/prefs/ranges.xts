@@ -24,6 +24,9 @@ export const items: Array<Range> = [
   { key: "deckSize", low: 65, high: 170, suffix: "%" },
   { key: "captionScale", low: 75, high: 300, suffix: "%" },
   { key: "photoShade", low: 12, high: 88, suffix: "%" },
+  { key: "edgePower", low: 10, high: 100, suffix: "%" },
+  { key: "waveHeight", low: 55, high: 135, suffix: "%" },
+  { key: "autoLimit", low: 240, high: 720, suffix: " px" },
 ];
 
 export fn indexOf(key: string): i32 {

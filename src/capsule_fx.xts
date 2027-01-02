@@ -1,0 +1,133 @@
+// Shared by the docked, floating and preview capsules. The glass is drawn
+// into the existing premultiplied layer. It never samples the user's desktop.
+import { math } from "std";
+import * as g from "xframe/graphics";
+import * as b from "./host";
+import * as u from "./ui";
+import * as time from "./timing";
+
+export fn material(): i32 {
+  if (!b.flag("barGlass")) { return 0; }
+  return b.get("barFinish");
+}
+
+// Six narrow, rounded strokes model the selected player's frequency bands.
+// Only the settings swatch substitutes a moving sample when no source exists.
+fn sample(p: u.Ui, i: i32, count: i32, preview: boolean): f32 {
+  let band = i * 32 / count;
+  if (b.flag("mirror")) {
+    band = std.floor((math.abs(2 * ((i as f32) + 0.5) / (count as f32) - 1) as number) * 32) as i32;
+  }
+  if (preview && !b.flag("capturing")) {
+    const n = band as f32;
+    const a = math.sin(p.t * 3.5 + n * 0.37);
+    return 0.22 + (0.42 + 0.22 * math.cos(n * 0.29)) * a * a;
+  }
+  return time.clamp(u.level(p, band), 0, 1);
+}
+
+export fn meter(p: u.Ui, x: f32, mid: f32, w: f32, h: f32, mode: i32, alpha: f32, preview: boolean): void {
+  if (w <= 4 || h <= 3) { return; }
+  const height = h * (b.get("waveHeight") as f32) / 100;
+  if (mode == 2) {
+    // Join alternating amplitudes with cosine interpolation. The endpoints
+    // stay on the baseline and the peaks remain inside the frequency slot.
+    let path: Array<f32, 74>;
+    let last: f32 = 0;
+    path[0] = x + 1;
+    path[1] = mid;
+    for (let n: usize = 0; n < 9; n++) {
+      let peak: f32 = 0;
+      if (n < 8) {
+        peak = (0.075 + 0.395 * sample(p, n as i32, 8, preview)) * height;
+        if ((n & 1) == 0) { peak = -peak; }
+      }
+      for (let j: usize = 1; j <= 4; j++) {
+        const k = n * 4 + j;
+        const mix = 0.5 - 0.5 * math.cos((j as f32) * 0.78539816);
+        path[k * 2] = x + 1 + (w - 2) * (k as f32) / 36;
+        path[k * 2 + 1] = mid + last + (peak - last) * mix;
+      }
+      last = peak;
+    }
+    g.path(p.c, path, 37, false, 1.55, p.ink, alpha);
+    return;
+  }
+  let total: i32 = 6;
+  let ink = p.ink;
+  if (mode == 1) { total = 8; ink = p.accent; }
+  const pitch = w / (total as f32);
+  let stroke = u.min(2.15, pitch * 0.46);
+  if (mode == 1) { stroke = pitch * 0.66; }
+  for (let n: i32 = 0; n < total; n++) {
+    const amount = sample(p, n, total, preview);
+    let amplitude = u.max(stroke, height * amount);
+    if (mode == 0) { amplitude = 3.2 + (height - 3.2) * amount * 0.88; }
+    const cx = x + ((n as f32) + 0.5) * pitch;
+    g.rect(p.c, cx - stroke / 2, mid - amplitude / 2, stroke, amplitude, stroke / 2, 0, ink, alpha);
+  }
+}
+
+fn shine(p: u.Ui, x: f32, y: f32, w: f32, h: f32, a: f32): void {
+  // Two broad specular lobes and a thin lens highlight along each lip.
+  const white = g.rgb(255, 255, 255);
+  const tint = u.mix(p.tone, white, 0.54);
+  const preview = p.id == 4;
+  let center = x + w * 0.28;
+  let strength = a;
+  let hovered = b.at("over", p.id) != 0;
+  if (preview) { hovered = b.get("glassSample") == 1; }
+  const style = b.get("edgeStyle");
+  if (b.flag("motion") && style > 0 && ((preview && b.get("glassSample") != 2) || (!preview && b.flag("playing")))) {
+    center = x + w * (0.5 + 0.41 * math.sin(p.t * 0.64));
+    if (style == 2) {
+      const beat = 0.5 * sample(p, 0, 6, preview) + 0.3 * sample(p, 1, 6, preview) + 0.2 * sample(p, 3, 6, preview);
+      strength = strength * (0.52 + 0.88 * beat);
+    }
+  }
+  if (hovered) {
+    if (b.flag("motion") && style > 0) {
+      if (preview) { center = x + w * 0.68; }
+      else { center = time.clamp(b.real("mx", p.id), x, x + w); }
+    }
+    strength = strength * 1.21;
+  }
+  const opposite = x + w - (center - x);
+  const radius = u.min(w * 0.48, 148);
+  u.glow(p, center, y - h * 0.08, radius, h * 0.75, white, 0.19 * strength);
+  u.glow(p, opposite, y + h * 1.04, radius, h * 0.61, p.tone, 0.26 * strength);
+  u.glow(p, center, y + 0.4, radius * 0.83, 2.6, white, 0.56 * strength);
+  u.glow(p, opposite, y + h - 0.7, radius * 0.72, 2.3, tint, 0.45 * strength);
+  u.glow(p, x + 1, y + h * 0.41, 4, h * 0.45, tint, 0.31 * strength);
+  u.glow(p, x + w - 1, y + h * 0.64, 4, h * 0.46, white, 0.26 * strength);
+}
+
+export fn surface(p: u.Ui, x: f32, y: f32, w: f32, h: f32, r: f32, mode: i32, opacity: f32): void {
+  if (w < 5 || h < 5) { return; }
+  const radius = u.min(r, u.min(w, h) / 2);
+  const power = (b.get("edgePower") as f32) / 100;
+  const enabled = b.flag("edgeGlow");
+  let finish = mode;
+  let a = opacity;
+  if (b.flag("followSystem") && !b.flag("systemTransparent")) { finish = 3; a = 1; }
+  if (finish == 0) {
+    // Keep an alpha hit floor between letters on a layered Win32 window.
+    g.rect(p.c, x, y, w, h, radius, 0, p.base, 0.009);
+  } else if (finish == 3) {
+    g.rect(p.c, x, y, w, h, radius, 0, p.base, a);
+  } else if (finish == 2) {
+    const cover = b.get("color") as u32;
+    g.gradient(p.c, x, y, w, h, radius, u.mix(p.base, cover, 0.48), u.mix(p.base, cover, 0.19), a, false);
+  } else {
+    const frost = u.mix(p.base, p.ink, 0.085);
+    g.gradient(p.c, x, y, w, h, radius, u.mix(frost, p.tone, 0.06), p.base, a * 0.8, false);
+  }
+  if (enabled && g.roundClip(p.c, x, y, w, h, radius)) {
+    shine(p, x, y, w, h, power * a);
+    g.popClip(p.c);
+    g.rect(p.c, x + 1.6, y + 1.6, w - 3.2, h - 3.2, u.max(0, radius - 1.6), 1.5, p.ink, 0.06 * power * a);
+    g.rect(p.c, x + 0.55, y + 0.55, w - 1.1, h - 1.1, u.max(0, radius - 0.55), 1, p.ink, (0.11 + power * 0.23) * a);
+  } else if (finish > 0 && finish != 3) {
+    g.rect(p.c, x + 0.5, y + 0.5, w - 1, h - 1, radius, 1, p.ink, 0.12 * a);
+  }
+}

@@ -187,7 +187,23 @@ RECT clamp_rect(RECT r,RECT bounds) {
     return box(clamp<int>(r.left,bounds.left,max(bounds.left,bounds.right-w)),
                clamp<int>(r.top,bounds.top,max(bounds.top,bounds.bottom-h)),w,h);
 }
-Slot capsule_slot(Display const& d,Blocked const& blocked,int logicalWidth,int position,int freeX,int freeY) {
+void WidthMotion::aim(int kind,int current,int wanted) {
+    if(mode!=kind){mode=kind;span=from=goal=current;began=0;}
+    if(goal!=wanted){from=span;goal=wanted;began=0;}
+}
+bool WidthMotion::advance(Tick now,bool hold,bool smooth) {
+    if(!pending())return false;
+    if(hold){began=0;from=span;return false;}
+    if(!began || now<began)began=now;
+    const int old=span;
+    const float duration=clamp(124.f+std::abs(goal-from)*0.38f,138.f,265.f);
+    const float t=smooth?min(1.f,float(now-began)/duration):1.f;
+    span=from+int(std::round((goal-from)*t*t*(3-2*t)));
+    if(t>=1)span=goal;
+    return old!=span;
+}
+
+Slot capsule_slot(Display const& d,Blocked const& blocked,int logicalWidth,int position,int freeX,int freeY,int laneWidth) {
     bool v=vertical(d.edge);
     float dpi=d.dpi/96.f;
     int gap=max(3,px(6,dpi));
@@ -198,7 +214,9 @@ Slot capsule_slot(Display const& d,Blocked const& blocked,int logicalWidth,int p
     int start=(v?r.top:r.left)+gap, finish=(v?r.bottom:r.right)-gap;
     int thickness=v?width(r):height(r);
     h=min(h,max(0,thickness-px(6,dpi)));
-    int desired=v?h:full;
+    // Choose the same safe interval for every line. Shrink inside it, never
+    // change sides simply because the next line fits another opening.
+    int desired=v?h:laneWidth?px(float(laneWidth),dpi):full;
     vector<std::pair<int,int>> occupied;
     for(auto const& b:blocked) {
         RECT clip{};
@@ -222,7 +240,7 @@ Slot capsule_slot(Display const& d,Blocked const& blocked,int logicalWidth,int p
     for(auto [a,b]:occupied){consider(cursor,min(a,finish));cursor=max(cursor,b);}
     consider(cursor,finish);
     if(d.shell && h>=px(25,dpi) && keep_probe(d,blocked) && right>left) {
-        int span=min(desired,right-left);
+        int span=min(v?desired:full,right-left);
         int at=(position==2 || (position==0 && left!=start))?right-span:left;
         RECT fit=v?box(r.left+(thickness-h)/2,at,h,span):box(at,r.top+(thickness-h)/2,span,h);
         return {fit,v,true};

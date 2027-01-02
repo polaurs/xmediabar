@@ -7,19 +7,15 @@ import * as icon from "./icons";
 import * as control from "./controls";
 import * as lyric from "./lyric_view";
 import * as timing from "./timing";
+import * as fx from "./capsule_fx";
 
 fn surface(p: u.Ui, radius: f32, amount: f32): void {
   const black = g.rgb(0, 0, 0);
-  for (let i: i32 = 0; i < 4; i++) {
+  for (let i: i32 = 0; i < 4 && b.flag("barGlass"); i++) {
     const offset = (i as f32) + 0.5;
     g.rect(p.c, offset, offset + 1, p.w - 2 * offset, p.h - 2 * offset - 1, radius + 4 - offset, 1.1, black, 0.026 * offset * amount);
   }
-  if (g.roundClip(p.c, 4, 3, p.w - 8, p.h - 8, radius)) {
-    g.gradient(p.c, 4, 3, p.w - 8, p.h - 8, 0, u.mix(p.base, p.tone, 0.09), p.base, amount, false);
-    u.glow(p, 6, 2, 142, 102, p.tone, 0.11 * amount);
-    g.popClip(p.c);
-  }
-  g.rect(p.c, 4.5, 3.5, p.w - 9, p.h - 9, radius, 1, p.ink, 0.155 * amount);
+  fx.surface(p, 4, 3, p.w - 8, p.h - 8, radius, fx.material(), amount);
 }
 
 fn click(p: u.Ui, key: string, left: f32, top: f32, w: f32, h: f32): void {
@@ -88,6 +84,44 @@ fn playing(p: u.Ui, x: f32, y: f32, size: f32): void {
   u.glyph(p, control.playIcon(), x + dx, y, size * 0.46, p.base, 1);
 }
 
+// Always measure the collapsed island. Using the animated size produces a
+// feedback loop during hover, most visibly on a second display at high DPI.
+export fn preferred(p: u.Ui, lower: boolean): f32 {
+  const bands = b.flag("barSpectrum") && b.flag("capturing");
+  const cover = b.flag("barCover");
+  let title = u.title();
+  let size: f32 = 13.5;
+  let style: u32 = 65;
+  if (lower) { size = 14.5; }
+  const timed = b.flag("taskLyrics") && b.str("line").length > 0;
+  if (timed) {
+    title = b.str("line");
+    size = u.min(17.5, size * (b.get("fontScale") as f32) / 100);
+    if (b.flag("barItalic")) { style = 97; }
+  } else { size = u.min(18.24, size * (b.get("captionScale") as f32) / 100); }
+  let span = g.measure(p.c, title, size, style);
+  if (!lower) {
+    let inset: f32 = 21;
+    if (cover) { inset = 49; }
+    if (bands) { return u.max(164, inset + span + 63); }
+    return u.max(164, inset + span + 57);
+  }
+  if (b.flag("twoLines")) {
+    let sub = u.artist();
+    if (timed) {
+      sub = lyric.secondary(0, false);
+      if (b.get("barSecond") == 1) { sub = b.text("line", 1); }
+      if (sub.length == 0 || b.get("barSecond") == 2) { sub = u.title(); }
+    }
+    span = u.max(span, u.min(span + 38, g.measure(p.c, sub, 12, 64)));
+  }
+  let pad: f32 = 23;
+  if (cover) { pad = 65; }
+  if (bands) { pad = pad + 56; }
+  if (b.flag("barButtons") && b.flag("selected")) { return u.max(276, pad + 112 + u.max(span + 8, 87)); }
+  return u.max(208, pad + 21 + u.max(span + 8, 87));
+}
+
 fn lowerBar(p: u.Ui): void {
   const y = p.h / 2 - 1;
   let start: f32 = 23;
@@ -104,9 +138,9 @@ fn lowerBar(p: u.Ui): void {
       right = p.w - 112;
     } else { playing(p, p.w - 34, y, 30); right = p.w - 58; }
   }
-  if (right - start > 215 && b.flag("capturing") && b.flag("barSpectrum")) {
+  if (right - start >= 142 && b.flag("capturing") && b.flag("barSpectrum")) {
     click(p, "barTapBands", right - 48, y - 17, 41, 34);
-    u.spectrum(p, right - 46, y, 36, 23, 9, 0.94);
+    fx.meter(p, right - 46, y, 36, 23, b.get("waveStyle"), 0.94, false);
     right = right - 56;
   }
   if (b.flag("twoLines")) { captions(p, start, y - 10, right - start, 1, true); }
@@ -130,7 +164,7 @@ fn island(p: u.Ui, t: f32): void {
     const width = 24 + 12 * t;
     last = last - width;
     click(p, "barTapBands", last - 3, y - 15, width + 8, 30);
-    u.spectrum(p, last, y, width, 18 + 9 * t, 6, 0.97);
+    fx.meter(p, last, y, width, 18 + 9 * t, b.get("waveStyle"), 0.97, false);
     last = last - 10;
   } else {
     u.button(p, "toggle", 0, control.playIcon(), p.w - 28, y, 14, 24, true, u.supports(1));

@@ -10,6 +10,7 @@ import * as vinyl from "./vinyl";
 import * as panel from "./panel";
 import * as focus from "./focus";
 import * as settings from "./settings";
+import * as quick from "./quick";
 
 // Table indices match the View enum in the Windows host. Only focus and settings
 // participate in task switching. A hidden view can release just its canvas.
@@ -25,6 +26,7 @@ const views: Array<ViewInfo> = [
   { title: "XMediaBar · 悬浮胶囊", task: false },
   { title: "XMediaBar · 播放预览", task: false },
   { title: "XMediaBar · 黑胶唱机", task: false },
+  { title: "XMediaBar · 快捷面板", task: false },
 ];
 
 fn draw(index: i32, c: g.Canvas): boolean {
@@ -34,6 +36,15 @@ fn draw(index: i32, c: g.Canvas): boolean {
     return false;
   }
   const p = ui.make(index, c);
+  if ((index == 0 || index == 6) && b.at("fitNow", index) != 0) {
+    const mode = b.get("mode");
+    let wanted: f32 = 0;
+    if (index == 6 && (mode == 1 || mode == 2)) { wanted = island.preferred(p, mode == 2); }
+    else { wanted = bar.preferred(p); }
+    const pixels = -std.floor(-(wanted as number)) as i32;
+    if (index == 0) { b.set("fitBar", pixels); }
+    else { b.set("fitOverlay", pixels); }
+  }
   switch (index) {
     case 0: { bar.draw(p); }
     case 1: { panel.draw(p); }
@@ -50,6 +61,7 @@ fn draw(index: i32, c: g.Canvas): boolean {
     }
     case 7: { panel.preview(p); }
     case 8: { vinyl.deck(p); }
+    case 9: { quick.draw(p); }
   }
   return g.end(c);
 }
@@ -70,7 +82,8 @@ fn main(): i32 {
     slots[count as usize] = { window: w, canvas: null };
     // Count successful opens even if configuration or attachment fails.
     count++;
-    if (!overlay.configure(w, info.task, info.task, false)) { code = 60 + count; break; }
+    // The quick menu takes keyboard focus without joining the taskbar.
+    if (!overlay.configure(w, info.task || count == 10, info.task, false)) { code = 60 + count; break; }
     if (!b.attach(count - 1, w)) { code = 30 + count; break; }
   }
   if (code == 0 && !b.start()) { code = 40; }

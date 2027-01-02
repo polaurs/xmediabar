@@ -54,6 +54,36 @@ fn offset(key: string, delta: i32): void {
 
 fn dispatch(key: string, value: i32, view: i32): void {
   switch (key) {
+    case "finish": {
+      if (value > 0) { b.set("barFinish", value); b.set("barGlass", 1); }
+      else { b.set("barGlass", 0); }
+    }
+    case "glassSample": { b.set(key, value); }
+    case "studio": {
+      b.set("page", 0);
+      b.set("subPage", value);
+      b.command("hide", 1, view);
+      b.command("show", 4, view);
+    }
+    case "quickSpectrum": {
+      if (b.flag("spectrum")) { flip("barSpectrum"); }
+      else {
+        b.set("page", 0);
+        b.set("subPage", 8);
+        b.command("show", 4, view);
+      }
+    }
+    case "sampleLight": { b.set(key, value); }
+    case "inspectPart": {
+      if (value == 0) { b.set("subPage", 4); }
+      else if (value == 1) { b.set("subPage", 1); }
+      else if (value == 2) { b.set("subPage", 8); }
+      else { b.set("subPage", 3); }
+    }
+    case "widthMode": {
+      if (value == 0) { b.set("width", 0); }
+      else if (!b.flag("width")) { b.set("width", b.get("lastWidth")); }
+    }
     case "searchPick": { search.open(value); }
     case "searchMove": { search.navigate(value, false); }
     case "searchEnter": { search.navigate(0, true); }

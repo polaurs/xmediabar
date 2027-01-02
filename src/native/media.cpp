@@ -37,24 +37,26 @@ static shared_ptr<const Picture> thumbnail(streams::IRandomAccessStreamReference
     return decode_image(data);
 }
 
-static void transport_state(Session const& s, Track& t) {
+static void transport_state(Session const& s, Track& t,SessionFields& fields) {
     auto playback = s.GetPlaybackInfo();
     if (!playback) return;
     t.playing=playback.PlaybackStatus()==Status::Playing;
     t.rate=1;
     if (auto rate=playback.PlaybackRate()) {
         double speed=rate.Value();
-        if (std::isfinite(speed) && speed>0 && speed<=16) t.rate=speed;
+        if (std::isfinite(speed) && speed>0 && speed<=16) {
+            t.rate=speed;fields.rateMilli=int(std::round(speed*1000));
+        }
     }
-    if (auto mode=playback.AutoRepeatMode()) { t.repeat=int(mode.Value());t.repeatKnown=true; }
-    if (auto shuffle=playback.IsShuffleActive()) t.shuffle=shuffle.Value();
+    if (auto mode=playback.AutoRepeatMode()) { fields.repeat=t.repeat=int(mode.Value());t.repeatKnown=true; }
+    if (auto shuffle=playback.IsShuffleActive()) { t.shuffle=shuffle.Value();fields.shuffle=int(t.shuffle); }
     auto ctrl=playback.Controls();
     if (!ctrl) return;
     t.caps = 0;
     if (ctrl.IsPlayPauseToggleEnabled() || (t.playing?ctrl.IsPauseEnabled():ctrl.IsPlayEnabled())) t.caps|=Toggle;
     if (ctrl.IsPreviousEnabled()) t.caps|=Previous;
     if (ctrl.IsNextEnabled()) t.caps|=Next;
-    if (ctrl.IsPlaybackPositionEnabled()) t.caps|=Seek;
+    if (ctrl.IsPlaybackPositionEnabled()) {t.caps|=Seek;fields.seek=true;}
     if (ctrl.IsRepeatEnabled()) t.caps|=Repeat;
     if (ctrl.IsShuffleEnabled()) t.caps|=Shuffle;
 }
@@ -120,6 +122,10 @@ struct MediaService::Worker {
     MediaState state;
     Players desktop;
     PlaybackClock clock;
+    ClockResume restart, reconnect;
+    ActivityPulse pendingPulse;
+    int pulseLastCue=0;
+    wstring pulseSource,pulseIdentity;
     wstring hintSource, hintIdentity;
     int hintLength=0;
     int duration_for(Track const& next) {
@@ -154,6 +160,9 @@ struct MediaService::Worker {
         state.notified=ticks();
     }
     void bind(Session const& session) {
+        // Re-enumerating the manager discards COM objects and all seek state.
+        // A short same-song gap need not discard a local lyric calibration.
+        if(active && !state.track.title.empty())reconnect=ClockResume::capture(state.track,ticks());
         playbackChanged.revoke(); timelineChanged.revoke(); metadataChanged.revoke();
         cover_retry(true);
         clock={};
@@ -175,7 +184,7 @@ struct MediaService::Worker {
         currentChanged=manager.CurrentSessionChanged(winrt::auto_revoke,[w=wake](auto const&,auto const&) { w->signal(1); });
     }
     void update(Options const& config, uint32_t flags) {
-        state.diagnosticSample={};
+        state.diagnosticSample={};state.fields={};
         vector<Source> items;
         vector<Session> controls;
         vector<const Track*> external;
@@ -234,6 +243,7 @@ struct MediaService::Worker {
         if (index<0) {
             desktop.observe({});
             if (active) bind(nullptr);
+            if(SUCCEEDED(state.error))reconnect={}; // the previous player went away
             clock={};
             state.track={};
             if(config.pinned==QQSessionPin)state.status=L"等待 QQ 音乐开启 SMTC 并播放歌曲";
@@ -246,6 +256,7 @@ struct MediaService::Worker {
         if (external[index]) {
             desktop.observe({});
             if (active) bind(nullptr);
+            restart={};reconnect={};
             auto next=*external[index];
             const auto now=ticks();
             if(next.source.starts_with(L"title/")) {
@@ -268,10 +279,10 @@ struct MediaService::Worker {
             next.title=state.track.title; next.artist=state.track.artist;
             next.album=state.track.album; next.picture=state.track.picture;
         }
-        transport_state(s,next);
+        transport_state(s,next,state.fields);
         bool retryCover=retryCoverAt && ticks()>=retryCoverAt;
         if(retryCover)retryCoverAt=0;
-        if (changed || !readAt || next.title.empty() || retryCover || (flags&8) || ticks()-readAt>=7000) {
+        if (changed || !readAt || next.title.empty() || retryCover || (flags&(8|16)) || ticks()-readAt>=7000) {
             bool loaded=false;
             try {
                 auto props=wait_result(s.TryGetMediaPropertiesAsync());
@@ -307,6 +318,7 @@ struct MediaService::Worker {
         }
         TimelineSample sample;
         try { sample=read_timeline(s); } catch (...) {}
+        state.fields.timeline=sample;state.fields.readAt=ticks();
         if(next.player!=L"网易云音乐" && !qq_smtc(next.source,next.app))sample.seekLimit=0;
         sample.republished=!changed && (flags&8) && !next.title.empty();
         if(config.diagnostics)state.diagnosticSample=sample;
@@ -326,7 +338,31 @@ struct MediaService::Worker {
                 observed=&*r;
             }
         } else desktop.observe({});
-        clock.apply(next,state.track,sample,observed,ticks(),duration_for(next));
+        const Tick now=ticks();
+        // CloudMusic can briefly clear the title while updating its cover.
+        // Do not display stale text, but retain a short-lived timing candidate.
+        if(!changed && next.title.empty() && !state.track.title.empty())
+            reconnect=ClockResume::capture(state.track,now);
+        const int queueMs=config.desktop && config.cloudQueue && seen[L"smtc/"+lower(item.app)]==1 && adapters->queueDuration &&
+            adapters->queueSource==next.source && adapters->queueIdentity==next.identity()?adapters->queueDuration:0;
+        clock.apply(next,state.track,sample,observed,now,duration_for(next),queueMs);
+        if((restart.at || reconnect.at || (flags&16)) && !next.title.empty()) {
+            // Consume only once. A live range, a desktop clock, a different
+            // track or an ambiguous second session always wins over a handoff.
+            const bool only=std::count_if(state.sources.begin(),state.sources.end(),[&](Source const& source){
+                return source.key.starts_with(L"smtc/") && source.app==next.app;
+            })==1;
+            if(only && !sample.duration && sample.raw<=0) {
+                if(reconnect.at)reconnect.restore(next,now,ClockAnchor::Reconnect);
+                else if(config.desktop && restart.at)restart.restore(next,now,ClockAnchor::Restart);
+                if((flags&16) && config.desktop && state.status.empty()) {
+                    std::lock_guard lock(mutex);
+                    if(next.source==pulseSource && next.identity()==pulseIdentity)
+                        clock.on_activity(next,pendingPulse,now,pulseLastCue);
+                }
+            }
+            restart={};reconnect={};
+        }
         state.track=std::move(next);
     }
 
@@ -339,7 +375,12 @@ struct MediaService::Worker {
         }
         if(r.control==Control::AlignLyrics) {
             // This only moves our estimated lyric clock. Never forward it to a player.
-            notify(clock.align(state.track,r.value,ticks())?L"已按这句对齐歌词，播放器进度未变":L"播放器进度已更新，请重试");
+            const Tick now=ticks();
+            const Tick delay=r.issuedAt && now>=r.issuedAt?now-r.issuedAt:0;
+            int position=r.value;
+            if(state.track.playing && delay<=5000)position=bounded_ms(int64_t(position)+int64_t(double(delay)*state.track.rate));
+            notify(delay<=5000 && clock.align(state.track,position,now,r.manualDuration)?
+                   L"本地歌词已对齐，播放器进度未变":L"播放器进度已更新，请重试");
             return;
         }
         int capability=1<<int(r.control);
@@ -408,9 +449,12 @@ struct MediaService::Worker {
 
 MediaService::MediaService():worker(std::make_unique<Worker>()) {}
 MediaService::~MediaService(){close();}
-void MediaService::start(Options const& config) {
+void MediaService::start(Options const& config,ClockResume resume) {
     configure(config);
-    if (!worker->thread.joinable()) worker->thread=std::thread([w=worker.get()] { w->run(); });
+    if (!worker->thread.joinable()) {
+        worker->restart=resume;
+        worker->thread=std::thread([w=worker.get()] { w->run(); });
+    }
 }
 void MediaService::configure(Options const& config) {
     worker->desktop.configure(config);
@@ -437,6 +481,15 @@ void MediaService::queue(Request r) {
         if (q.size()<16) q.push_back(std::move(r));
     }
     worker->wake->signal();
+}
+void MediaService::activity(Track const& track,ActivityPulse pulse,int lastCue) {
+    {
+        std::lock_guard lock(worker->mutex);
+        worker->pendingPulse=pulse;
+        worker->pulseLastCue=lastCue;
+        worker->pulseSource=track.source;worker->pulseIdentity=track.identity();
+    }
+    worker->wake->signal(16);
 }
 shared_ptr<const MediaState> MediaService::read() const {
     std::lock_guard lock(worker->mutex);

@@ -14,7 +14,7 @@
 #include <future>
 
 namespace mb {
-enum View : int { Bar, Panel, Card, Focus, Settings, Game, Float, Peek, Deck, ViewCount };
+enum View : int { Bar, Panel, Card, Focus, Settings, Game, Float, Peek, Deck, Quick, ViewCount };
 struct Action {
     wstring key;
     int value=0;
@@ -28,6 +28,7 @@ struct Hit {
     wstring binding;
 };
 struct Surface {
+    WidthMotion fit;
     HWND window=nullptr;
     HWND dock=nullptr;
     HWND receiver() const {return dock && !dragging?dock:window;}
@@ -121,6 +122,8 @@ public:
     uint64_t documentSerial=0;
     LyricAccent accent;
     int accentRow=-1,accentMode=0,effectSample=1;
+    int glassSample=0;
+    bool sampleLight=false;
     uint64_t accentSerial=0;
     shared_ptr<const Lyrics> pluginDoc;
     TrayProbe probe;
@@ -134,6 +137,11 @@ public:
     void read_theme();
     void overlay_tick();
     void floating_layout();
+    int fit_mode(int index) const;
+    bool hold_width(int index) const;
+    int capsule_width(int index) const;
+    void fit_target(int index,int wanted);
+    void fit_tick();
     void choose_mode(int mode);
     float panelProgress=1.f;
     bool panelClosing=false;
@@ -184,6 +192,7 @@ public:
     Tick reclaimAfter=0, lastReclaim=0;
     float phase=0, spin=0;
     int position=0, lyricTime=0, row=-1, plainRow=0;
+    bool waitingForClock=false;
     int page=0, folderPage=0, mixPage=0, subPage=0, galleryPage=0, songPage=0, devicePage=0, sourcePage=0;
     int volume=-1, draftSeek=-1, demoIndex=0, volumeDelta=0;
     int frameNo=0, frameLimit=0, exitCode=0;
@@ -249,6 +258,11 @@ public:
     void layout(bool recheck);
     void tray_icon(bool add);
     void context(int origin,POINT at);
+    int quickOrigin=Bar,quickFocus=-1;
+    POINT quickPoint{};
+    void show_quick(int origin,POINT at);
+    void quick_layout();
+    void quick_key(WPARAM key);
     void register_keys();
     void activate(int view,bool value);
     void present(int index,bool ok);

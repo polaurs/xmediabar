@@ -1,6 +1,7 @@
 // Linked exclusively into build/session-ui/xmbhost.dll. The published application
 // has no publisher, test receiver, command-line target override or IPC endpoint.
 #include "app.hpp"
+#include "clock_restart.hpp"
 #include "http.hpp"
 #include <shobjidl.h>
 #include <winrt/Windows.Foundation.h>
@@ -266,7 +267,31 @@ void publish_test_step(App& app) {
             advance();
         }else if(t.stage==33 && app.position==3200 && app.text(L"line")==L"本地对齐"){
             if(t.position->load()!=-1 || app.track.playing || app.views[Panel].browseRow!=-1){fail("local-only alignment");return;}
-            s.PlaybackStatus(Status::Playing);advance();
+            if(app.track.anchor!=ClockAnchor::Manual || app.track.uncertainStart){fail("manual anchor");return;}
+            // Exercise the encrypted, one-use handoff under a private volatile
+            // slot. Never address the running application's real session slot.
+            const auto stamp=ticks();
+            auto slot=L"test-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(stamp);
+            restart::Ticket handoff{ClockResume::capture(app.track,stamp),{GetCurrentProcessId(),987654321},{stamp,stamp}};
+            if(!restart::offer(slot,handoff)){fail("offer clock");return;}
+            auto copy=restart::take(slot);
+            Track resumed=app.track;
+            resumed.position=0;resumed.anchor=ClockAnchor::Joined;resumed.uncertainStart=true;
+            if(!copy.accepts(handoff.player,{stamp+1000,stamp+1000}) || restart::take(slot).clock.at ||
+               !copy.clock.restore(resumed,stamp+1000,ClockAnchor::Restart) || resumed.position!=3200 ||
+               resumed.uncertainStart || !restart::offer(slot,handoff) || !restart::take(slot).clock.at){
+                fail("one-time encrypted clock handoff");return;
+            }
+            std::puts("Clock restart passed: user-protected volatile state read once, same paused song.");
+            app.command(L"refresh",0,Settings);advance();t.stage=38;
+        }else if(t.stage==38 && app.track.anchor==ClockAnchor::Reconnect){
+            if(app.position!=3200 || app.track.uncertainStart || t.position->load()!=-1 || app.track.estimatedLoops ||
+               !std::any_of(app.views[Panel].hits.begin(),app.views[Panel].hits.end(),
+                           [](Hit const& hit){return hit.action==L"alignClock";})){
+                fail("refresh lost the aligned clock");return;
+            }
+            std::puts("CloudMusic refresh passed: same paused song, kept local time and alignment action, no seek.");
+            s.PlaybackStatus(Status::Playing);advance();t.stage=34;
         }else if(t.stage==34 && app.position>=4550 && !app.track.estimatedLoops){
             advance();
         }else if(t.stage==35 && app.track.estimatedLoops==1 && app.text(L"line")==L"本地起点"){

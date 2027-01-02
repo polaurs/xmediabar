@@ -16,6 +16,7 @@ const std::map<wstring,Item,std::less<>> defaults={
     {L"twoLines",{1,0,1}},{L"language",{1,0,2}},{L"focusLanguage",{1,0,2}},{L"highlight",{1,0,1}},
     {L"fontScale",{100,75,300}},{L"focusFont",{100,65,300}},{L"captionScale",{100,75,300}},{L"sourceOrder",{0,0,7}},
     {L"embedded",{0,0,1}},{L"lyricCache",{1,0,1}},{L"other",{0,0,1}},{L"desktop",{1,0,1}},
+    {L"cloudQueue",{1,0,1}},
     {L"preferPlayer",{0,0,1}},
     {L"beefweb",{0,0,1}},{L"lx",{0,0,1}},{L"spectrum",{1,0,2}},{L"wheel",{2,1,10}},
     {L"game",{0,0,3}},{L"gameCompact",{1,0,1}},{L"gameControls",{0,0,1}},{L"gameTop",{1,0,1}},
@@ -28,6 +29,10 @@ const std::map<wstring,Item,std::less<>> defaults={
     {L"barShape",{0,0,2}},{L"barArtSize",{100,55,120}},{L"spinSeconds",{18,3,90}},
     {L"barSecond",{0,0,2}},{L"barItalic",{0,0,1}},{L"followSystem",{0,0,1}},{L"barCorner",{0,0,1}},{L"barFullHeight",{0,0,1}},
     {L"barGlass",{1,0,1}},{L"coverOpensPlayer",{0,0,1}},{L"barZones",{0,0,1}},
+    {L"barFinish",{1,1,3}},{L"edgeGlow",{1,0,1}},{L"edgeStyle",{1,0,2}},{L"edgePower",{62,10,100}},
+    {L"waveStyle",{0,0,2}},{L"waveHeight",{100,55,135}},{L"fitFloat",{1,0,1}},
+    {L"autoLimit",{500,240,720}},{L"smoothWidth",{1,0,1}},
+    {L"lastWidth",{336,48,720}},
     {L"barTap",{0,0,6}},{L"barTapArt",{0,0,6}},{L"barTapText",{0,0,6}},
     {L"barTapBands",{0,0,6}},{L"barTapGap",{0,0,6}},{L"barLock",{0,0,1}},
     {L"trayClick",{1,0,1}},{L"plainWheel",{1,0,1}},{L"shiftWheel",{1,0,1}},{L"middleClick",{1,0,1}},
@@ -114,7 +119,10 @@ bool Preferences::set(wstring_view key,int value) {
     auto spec=defaults.find(key);
     if(spec==defaults.end())return false;
     value=clamp(value,spec->second.low,spec->second.high);
-    if (key==L"width" && value>0)value=max(48,value);
+    if (key==L"width" && value>0){
+        value=max(48,value);
+        values[L"lastWidth"]=value;
+    }
     auto& slot=values[spec->first];
     if(slot==value)return false;
     slot=value;changed();return true;
@@ -129,7 +137,8 @@ bool Preferences::move_component(int from,int to) {
 }
 Options Preferences::options() const {
     return {bool(get(L"other")),bool(get(L"desktop")),bool(get(L"beefweb")),bool(get(L"lx")),pinned,
-            !temporary && !root.empty() && get(L"telemetry")==1};
+            !temporary && !root.empty() && get(L"telemetry")==1,
+            !temporary && get(L"desktop") && get(L"cloudQueue")};
 }
 TrackPrefs Preferences::song(wstring const& id) const {
     auto it=tracks.find(id);return it!=tracks.end()?it->second:TrackPrefs{};

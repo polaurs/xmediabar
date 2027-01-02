@@ -73,22 +73,24 @@ int check_position(DemoWindows& s,bool island) {
     auto measured=[&](int w,int h) {
         if(!styled(s.floating) || !GetWindowRect(s.floating,&r) || IsWindowVisible(s.independent) || s.dock)return false;
         if(r.top<work.top || r.bottom>work.bottom || r.left<work.left || r.right>work.right)return false;
-        if(std::abs(r.left+r.right-area.left-area.right)>1 || r.right-r.left!=px(w) || r.bottom-r.top!=px(h))return false;
+        const int across=r.right-r.left;
+        const bool open=island && h==134;
+        if(std::abs(r.left+r.right-area.left-area.right)>1 || r.bottom-r.top!=px(h))return false;
+        if(across<px(w) || across>px(open?548:500))return false;
         if(island)return r.top==work.top+px(12);
         return std::abs((r.top+r.bottom)/2-area.bottom+MulDiv(area.bottom-area.top,16,100))<=1;
     };
-    if(!until([&]{return island?measured(354,134):measured(310,66);},1900))return 21;
+    if(!until([&]{return island?measured(354,134):measured(276,66);},1900))return 21;
     std::printf("%s display=%ldx%ld DPI=%d rect=(%ld,%ld %ldx%ld) center=(%ld,%ld) taskbar duplicate=0\n",
         island?"Island":"Lower",area.right-area.left,area.bottom-area.top,dpi,r.left,r.top,r.right-r.left,r.bottom-r.top,
         (r.left+r.right)/2,(r.top+r.bottom)/2);
     if(island){
-        if(!until([&]{return measured(220,48);},4750))return 22;
+        if(!until([&]{return measured(164,48);},4750))return 22;
         std::printf("Collapsed at %ld,%ld %ldx%ld\n",r.left,r.top,r.right-r.left,r.bottom-r.top);
         // Dispatch an ordinary hover to the test HWND only. Do not move the desktop pointer.
         if(!message(s.floating,s.pid,WM_MOUSEMOVE,0,MAKELPARAM(px(52),px(21))) ||
            !until([&]{return measured(354,134);},1200))return 23;
     }
-    const auto fixed=r;
     auto point=MAKELPARAM(px(island?35:24),px(26));
     RECT panel{};
     if(!message(s.floating,s.pid,WM_LBUTTONDOWN,MK_LBUTTON,point) ||
@@ -100,18 +102,22 @@ int check_position(DemoWindows& s,bool island) {
        !message(s.floating,s.pid,WM_MOUSELEAVE))return 26;
     if(island){
         const auto start=GetTickCount64();
-        bool collapsed=until([&]{return measured(220,48);},1500);
+        bool collapsed=until([&]{return measured(164,48);},1500);
         std::printf("After closing flyout: %llu ms, visible=%d width=%ld height=%ld top=%ld\n",
             GetTickCount64()-start,int(IsWindowVisible(s.floating)),r.right-r.left,r.bottom-r.top,r.top);
         if(!collapsed)return 27;
     }
-    const auto end=GetTickCount64()+(island?600:3600);
+    const auto end=GetTickCount64()+(island?850:5100);
+    int smallest=INT_MAX,largest=0;
     int samples=0;
     while(GetTickCount64()<end) {
-        if(island?!measured(220,48):!measured(310,66) || !EqualRect(&fixed,&r))return 28;
+        if(island?!measured(164,48):!measured(276,66))return 28;
+        smallest=std::min(smallest,int(r.right-r.left));
+        largest=std::max(largest,int(r.right-r.left));
         ++samples;Sleep(23);
     }
-    std::printf("%d stationary samples, non-activating and visible\n",samples);
+    std::printf("%d centered samples, width %d..%d, non-activating and visible\n",samples,smallest,largest);
+    if(!island && largest-smallest<px(5))return 29;
     return 0;
 }
 int preview(int mode) {
@@ -140,7 +146,7 @@ int preview(int mode) {
                 GetTickCount64()-boot,s.count,int(styled(s.bar)),int(s.dock!=nullptr),int(IsWindowVisible(s.panel)),
                 DWORD(GetWindowLongPtrW(s.panel,GWL_EXSTYLE)),int(styled(s.floating)));
         }
-        return s.count==9 && (mode?styled(s.floating) && !IsWindowVisible(s.panel):styled(s.panel) && styled(s.bar));
+        return s.count==10 && (mode?styled(s.floating) && !IsWindowVisible(s.panel):styled(s.panel) && styled(s.bar));
     },3000);
     std::printf("Preview: own windows=%d bar=%d panel=%d\n",s.count,int(styled(s.bar)),int(styled(s.panel)));
     int result=0;
@@ -161,6 +167,7 @@ int preview(int mode) {
                !until([&]{return !IsWindowVisible(s.panel);}))result=13;
         }
         if(!result) {
+            if(!message(s.bar,s.pid,WM_MOUSELEAVE))result=13;
             Sleep(2250);
             auto before=GetTickCount64(),first=cpu(child.hProcess);
             if(WaitForSingleObject(child.hProcess,4000)!=WAIT_TIMEOUT || !styled(s.bar))result=14;
@@ -176,6 +183,9 @@ int preview(int mode) {
             std::printf("Paused on desktop after flyout closed: %llu ms cpu=%.3f ms (%.3f%% one core) private-WS=%.2f MiB\n",
                 span,run,run*100/span,privateSet);
             if(s.dock && s.independent) {
+                // Use the settled paused width for the round trip. The
+                // original playing window contains the live meter too.
+                if(!GetWindowRect(s.dock,&r))result=16;
                 auto startPoint=MAKELPARAM(8,20);
                 auto moved=MAKELPARAM(8,-100);
                 if(!message(s.dock,s.pid,WM_LBUTTONDOWN,MK_LBUTTON,startPoint) ||

@@ -154,6 +154,47 @@ void App::overlay_tick() {
     }
 }
 
+int App::fit_mode(int index) const {
+    if(index==Bar)return prefs.get(L"width")?-1:0;
+    if(index!=Float || !prefs.get(L"fitFloat"))return -1;
+    int mode=get(L"mode");
+    return mode>=1 && mode<=3?mode:-1;
+}
+bool App::hold_width(int index) const {
+    auto const& v=views[index];
+    return v.holding || v.dragging || v.over || menuOpen || now<volumeEnd ||
+        (views[Panel].visible && flyoutOrigin==index && !customPanel) ||
+        (index==Float && (floatAway || (get(L"mode")==1 && islandOpen>0)));
+}
+int App::capsule_width(int index) const {
+    int mode=fit_mode(index);
+    auto const& fit=views[index].fit;
+    int kind=index==Bar?0:get(L"mode");
+    int fixed=prefs.get(kind==0?L"width":kind==1?L"islandWidth":kind==2?L"lowerWidth":L"floatWidth");
+    if(mode<0)return fixed;
+    int fallback=fixed?fixed:336;
+    return min(prefs.get(L"autoLimit"),fit.mode==mode?fit.span:fallback);
+}
+void App::fit_target(int index,int wanted) {
+    const int mode=fit_mode(index);
+    if(mode<0 || wanted<=0)return;
+    auto& v=views[index];
+    auto& fit=v.fit;
+    int current=clamp(int(std::round(width(v.rect)/v.scale)),96,820);
+    if(mode==1 && islandOpen>0)current=capsule_width(index);
+    fit.aim(mode,current,clamp(wanted,96,prefs.get(L"autoLimit")));
+    fit.row=row;fit.serial=documentSerial;fit.spectrum=get(L"capturing")!=0;fit.selected=!track.source.empty();
+}
+void App::fit_tick() {
+    const bool smooth=prefs.get(L"smoothWidth") && prefs.get(L"motion");
+    for(int index:{Bar,Float}) {
+        auto& v=views[index];
+        auto& fit=v.fit;
+        if(!v.visible || fit.mode!=fit_mode(index) || (index==Bar && isVertical)) {fit={};continue;}
+        if(fit.advance(now,hold_width(index),smooth))needLayout=true;
+    }
+}
+
 void App::floating_layout() {
     auto& v=views[Float];
     if(!prefs.get(L"floating")){v.visible=false;return;}
@@ -176,11 +217,11 @@ void App::floating_layout() {
         v.place(clamp_rect(box(x,y,size,size),d.work),z,prefs.get(L"floatTop")!=0);return;
     }
     if(mode==1 || mode==2) {
-        auto r=centered_bar(d,mode,prefs.get(mode==1?L"islandWidth":L"lowerWidth"),
+        auto r=centered_bar(d,mode,capsule_width(Float),
             prefs.get(mode==1?L"islandTop":L"lowerDistance"),scalar(L"island"));
         v.place(r,z,prefs.get(L"floatTop")!=0);return;
     }
-    int w=min(width(d.work),px(float(prefs.get(L"floatWidth")),z)),h=px(44,z);
+    int w=min(width(d.work),px(float(capsule_width(Float)),z)),h=px(44,z);
     if(x==-131072 || y==-131072){x=d.work.left+(width(d.work)-w)/2;y=d.work.top+px(24,z);}
     v.place(clamp_rect(box(x,y,w,h),d.work),z,prefs.get(L"floatTop")!=0);
 }

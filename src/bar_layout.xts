@@ -50,8 +50,22 @@ export fn arrange(w: f32, h: f32, scale: i32, flags: i32): Layout {
   if ((flags & 16) != 0 && room >= reserve + 31) { heart = 31; room = room - 31; }
   if ((flags & 32) != 0 && room >= reserve + 31) { volume = 31; room = room - 31; }
   if ((flags & 64) != 0 && room >= reserve + 31) { devices = 31; room = room - 31; }
-  if ((flags & 4) != 0 && room >= reserve * 1.65 + 43) { spectrum = 43; room = room - 43; }
+  if ((flags & 4) != 0 && room >= reserve + 43) { spectrum = 43; room = room - 43; }
   if (reserve > 0 || (flags & 127) == 0 || room == w - 6) { text = room; }
   else { inset = inset + room / 2; }
   return { inset, art, text, spectrum, buttons, heart, volume, devices };
+}
+
+// Measure against a fully populated row, not against the current (possibly
+// compressed) layout. Dropped controls must not feed back into the next width.
+export fn preferred(h: f32, scale: i32, flags: i32, text: f32): f32 {
+  const plan = arrange(1024, h, scale, flags);
+  let span = plan.inset + plan.art + plan.spectrum + plan.buttons + plan.heart + plan.volume + plan.devices;
+  if ((flags & 2) != 0 || flags == 0) {
+    let words = text + 20;
+    if (words < 74) { words = 74; }
+    span = span + words;
+  }
+  if (span < 96) { return 96; }
+  return span;
 }

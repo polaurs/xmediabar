@@ -1,0 +1,53 @@
+// The same material picker is used on both the quick panel and the
+// appearance page. Each sample straddles a lighter stripe for transparency.
+import * as g from "xframe/graphics";
+import * as b from "./host";
+import * as u from "./ui";
+import * as fx from "./capsule_fx";
+import * as icon from "./icons";
+
+const fullNames: Array<string> = ["全透明", "哑光磨砂", "封面取色", "纯色"];
+const names: Array<string> = ["透明", "磨砂", "封面色", "纯色"];
+
+export fn tile(p: u.Ui, x: f32, y: f32, w: f32, h: f32, mode: i32, compact: boolean): void {
+  const chosen = fx.material() == mode;
+  const over = u.hit(p, "finish", mode, x, y, w, h);
+  let color = p.ink;
+  let a: f32 = 0.044;
+  if (chosen) { color = p.accent; a = 0.14; }
+  if (over) { a = a + 0.06; }
+  g.rect(p.c, x, y, w, h, 12, 0, color, a);
+  if (chosen) { g.rect(p.c, x + 0.5, y + 0.5, w - 1, h - 1, 12, 1, color, 0.58); }
+  const cx = x + w * 0.5;
+  let cy = y + 30;
+  let r: f32 = 12;
+  let width = w - 48;
+  if (compact) { cy = y + 18; r = 7.6; width = w - 26; }
+  if (!compact && g.roundClip(p.c, x + 11, cy - 20, w - 22, 40, 8)) {
+    g.gradient(p.c, x + 11, cy - 20, w - 22, 40, 0, u.mix(p.base, p.ink, 0.32), u.mix(p.base, p.ink, 0.15), 1, false);
+    g.line(p.c, cx - 14, cy + 26, cx + 4, cy - 26, 21, p.ink, 0.13);
+    g.popClip(p.c);
+  }
+  const left = cx - width / 2;
+  if (mode == 1) {
+    g.gradient(p.c, left, cy - r, width, 2 * r, r, u.mix(p.ink, p.base, 0.88), p.base, 0.64, false);
+  } else if (mode == 2) {
+    g.gradient(p.c, left, cy - r, width, 2 * r, r, u.mix(p.base, b.get("color") as u32, 0.69), u.mix(p.base, b.get("color") as u32, 0.32), 1, false);
+  } else if (mode == 3) { g.rect(p.c, left, cy - r, width, 2 * r, r, 0, p.base, 1); }
+  g.rect(p.c, left + 0.5, cy - r + 0.5, width - 1, r * 2 - 1, r, 1, p.ink, 0.44);
+  g.oval(p.c, left + r, cy, r * 0.47, r * 0.47, 0, p.ink, 0.86);
+  const bx = left + r * 1.9;
+  const bw = width - r * 2.86;
+  if (compact) {
+    g.rect(p.c, bx, cy - 1, bw, 2, 1, 0, p.ink, 0.8);
+    u.label(p, names[mode as usize], x, y + h - 28, w, 23, 12, 9, color, 1);
+  } else {
+    g.rect(p.c, bx, cy - 3.5, bw, 2.1, 1, 0, p.ink, 0.84);
+    g.rect(p.c, bx, cy + 1.6, bw * 0.69, 2.1, 1, 0, p.ink, 0.5);
+    u.label(p, fullNames[mode as usize], x, y + h - 32, w, 26, 13, 9, color, 1);
+    if (chosen) {
+      g.oval(p.c, x + w - 13, y + 13, 8, 8, 0, p.accent, 1);
+      u.glyph(p, icon.check, x + w - 13, y + 13, 9, p.base, 1);
+    }
+  }
+}

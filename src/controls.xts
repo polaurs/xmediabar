@@ -64,6 +64,9 @@ export fn progress(p: u.Ui, x: f32, y: f32, w: f32, marks: boolean): void {
   if (marks) {
     u.label(p, b.str("elapsed"), x, y + 5, 75, 22, 12, 4, p.ink, 0.7);
     u.label(p, b.str("total"), x + w - 75, y + 5, 75, 22, 12, 20, p.ink, 0.7);
+    if ((p.id == 1 || p.id == 2) && b.flag("canAlign") && b.at("browseRow", p.id) < 0) {
+      u.chip(p, "alignClock", 0, b.str("clockAction"), x + w * 0.5 - 74, y + 4, 148, 25, false);
+    }
   }
 }
 

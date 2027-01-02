@@ -14,6 +14,7 @@ bool reveal_player(Track const& track);
 bool control_window(PlayerWindow const& window, Track const& from, Request const& request);
 bool inspect_window(PlayerWindow const& window,Track& current);
 bool parse_clock_pair(wstring_view text,int& at,int& duration);
+std::optional<int> parse_alignment(wstring_view text,int duration);
 std::optional<Track> caption_track(PlayerWindow const& window,wstring title);
 std::optional<Track> desktop_track(PlayerWindow const& window);
 std::optional<Track> itunes_track(Request const* request=nullptr);

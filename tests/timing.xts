@@ -37,6 +37,15 @@ fn main(): i32 {
   if (t.drum(0, 56).zoom < 0.99 || a.zoom >= 1 || b.opacity >= 1) { return 7; }
   if (t.marquee(750, 300, 200) != 0 || t.marquee(2500, 300, 200) != 34) { return 8; }
   for (let mask: i32 = 0; mask < 128; mask++) {
+    const short = bar.preferred(42, 100, mask, 58);
+    const long = bar.preferred(42, 100, mask, 285);
+    if (short < 96 || long < short || long > 720) { return 11; }
+    if ((mask & 2) != 0 && long - short < 200) { return 12; }
+    if ((mask & 2) == 0 && mask > 0 && short != long) { return 13; }
+    const placed = bar.arrange(short, 42, 100, mask);
+    for (let part: i32 = 0; part < 7; part++) {
+      if ((mask & (1 << part)) != 0 && bar.extent(placed, part) <= 0) { return 14; }
+    }
     for (let w: i32 = 86; w < 768; w = w + 5) {
       for (let h: i32 = 26; h <= 62; h = h + 6) {
         const layout = bar.arrange(w as f32, h as f32, 120, mask);

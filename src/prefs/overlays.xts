@@ -69,19 +69,19 @@ fn mode(p: u.Ui): void {
     case 1: {
       s.label(p, "距工作区顶部", 257);
       s.slider(p, "islandTop", 257);
-      s.label(p, "收起时的宽度", 298);
+      s.toggleAt(p, "fitFloat", "逐句自适应", 232, 298, 172);
       s.slider(p, "islandWidth", 298);
       s.pair(p, "islandOnSong", "切歌时展开", "islandAlways", "始终展开", 339);
     }
     case 2: {
       s.label(p, "中心距屏幕底部", 257);
       s.slider(p, "lowerDistance", 257);
-      s.label(p, "胶囊宽度", 298);
+      s.toggleAt(p, "fitFloat", "逐句自适应", 232, 298, 172);
       s.slider(p, "lowerWidth", 298);
       s.detail(p, "始终水平居中。调大底部距离可上移胶囊，靠近任务栏时自动留出空间。", 339);
     }
     case 3: {
-      s.label(p, "胶囊宽度", 257);
+      s.toggleAt(p, "fitFloat", "逐句自适应", 232, 257, 172);
       s.slider(p, "floatWidth", 257);
       s.detail(p, "沿用任务栏的组件顺序和外观。按住文字或空白处拖到喜欢的位置。", 296);
       u.chip(p, "restoreFloat", 0, "回到屏幕顶部", 232, 319, 160, 32, false);
@@ -106,6 +106,9 @@ fn mode(p: u.Ui): void {
   if (b.flag("floatAvoid")) {
     s.detail(p, "此时鼠标会穿过悬浮胶囊。可在托盘菜单恢复操作。", 569);
     u.chip(p, "restoreInput", 0, "恢复操作", 680, 553, 122, 32, true);
+  } else if (id < 4 && b.flag("fitFloat")) {
+    s.detail(p, "宽度随歌词变化。拖动宽度滑块可改为固定宽度。", 569);
+    u.chip(p, "studio", 7, "调整上限", 680, 553, 122, 32, false);
   } else if (id == 1) { s.detail(p, "指针移入时展开，离开时收起。拖动可切换为自由悬浮。", 569); }
   else { s.detail(p, "滚轮调音量，按住 Shift 滚动切歌。右键可快速切换模式。", 569); }
 }

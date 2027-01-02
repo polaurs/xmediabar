@@ -21,6 +21,7 @@ struct AudioState {
     Tick notified=0;
     bool capturing=false;
     uint64_t packets=0;
+    ActivityPulse pulse;
 };
 struct AudioCommand {
     enum Kind { Adjust, Set, Mute, Output } kind;
@@ -33,7 +34,7 @@ class AudioService {
 public:
     AudioService();
     ~AudioService();
-    void watch(wstring const& app,int spectrum,bool mixer);
+    void watch(wstring const& app,int spectrum,bool mixer,bool clock=false);
     void queue(AudioCommand command);
     AudioState read() const;
     void close();

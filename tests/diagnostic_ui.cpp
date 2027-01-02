@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "clock_restart.hpp"
 #include <cstdio>
 
 // Exercise the real preference, UI and renderer hooks without App::start,
@@ -8,11 +9,25 @@ static int checks=0;
 #define CHECK(c) do { ++checks; if(!(c)) { std::fprintf(stderr,"diagnostic UI test %d: %s\n",__LINE__,#c);return 1; } } while(0)
 int main() {
     App app;
+    restart::Ticket ticket;
+    ticket.clock.at=12000;ticket.clock.position=123456;
+    ticket.player={456,987654321};ticket.saved={12100,11100};
+    CHECK(ticket.accepts(ticket.player,{15100,14100}));
+    CHECK(!ticket.accepts({457,987654321},{15100,14100}));
+    CHECK(!ticket.accepts({456,987654322},{15100,14100}));
+    CHECK(!ticket.accepts(ticket.player,{12101,11000}));
+    CHECK(!ticket.accepts(ticket.player,{50000,13000}));
+    CHECK(!ticket.accepts(ticket.player,{132001,131001}));
     auto root=exe_path().parent_path()/(L"diag-ui-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(ticks()));
     CHECK(!fs::exists(root));
     app.prefs.root=root;app.prefs.set(L"desktop",0);
     app.track.title=L"PrivateTitle";app.track.source=L"smtc/PrivateSource";
     app.track.player=L"网易云音乐";app.track.duration=205000;app.track.playing=true;
+    app.track.localClock=true;app.track.uncertainStart=true;
+    CHECK(app.get(L"canAlign") && app.text(L"clockAction").find(L"起点未知")!=wstring::npos);
+    app.track.uncertainStart=false;app.track.anchor=ClockAnchor::Restart;
+    CHECK(app.text(L"clockAction").find(L"接续")!=wstring::npos);
+    app.track.caps=Seek;CHECK(!app.get(L"canAlign"));app.track.caps=0;
     app.identity=app.track.identity();app.position=103400;app.row=1;app.lyricTime=103200;
     auto lyrics=make_shared<LyricResult>();
     lyrics->doc.identity=app.identity;

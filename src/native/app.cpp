@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "clock_restart.hpp"
 #include <shlobj.h>
 #include <cstdio>
 
@@ -38,7 +39,7 @@ int App::boot() {
         }
         else if(arg==L"--background")background=true;
         else if(arg==L"--render-test" || arg==L"--render-all") {
-            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:79;
+            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:94;
         } else if(arg==L"--probe") {probeOnly=true;quiet=true;}
         else if(arg==L"--exercise") {demo=true;quiet=true;exercise=true;}
         else if(arg==L"--stress") {demo=true;quiet=true;stress=true;}
@@ -103,7 +104,7 @@ bool App::start() {
     } else {
         auto config=prefs.options();
         if(probeOnly) {config={};config.allowOther=false;config.desktop=false;config.pinned=L"probe/none";}
-        media.start(config);
+        media.start(config,persist?restart::load(config.desktop):ClockResume{});
         if(prefs.get(L"firstRun") && !background && !quiet && !views[Settings].visible &&
            !views[Focus].visible && !views[Card].visible)views[Panel].visible=true;
     }
@@ -134,6 +135,8 @@ void App::finish() {
     }
     if(livePrefs)livePrefs->save();
     else if(persist)prefs.save();
+    if(persist && !demo && !quiet && !spwMatch && prefs.get(L"desktop"))
+        if(auto current=media.read())restart::save(*current);
     spw.close();updates.close();spotify.close();audio.close();artService.close();lookup.close();lyricService.close();media.close();probe.close();
     if(single){CloseHandle(single);single=nullptr;}
     if(rearmOnExit && !quiet && persist && link::valid(startupMode)) {
@@ -176,7 +179,7 @@ wstring App::target(wstring_view key,int value) const {
         return track.source+L"/"+identity+L"/"+std::to_wstring(documentSerial);
     if(key==L"heart" || (key==L"barPress" && value==5))return track.source+L"/"+identity+(spotify_ready()?L"/spotify":
         (track.caps&Favorite)?L"/player":L"/local");
-    if(key==L"openPlayer" || (key==L"barPress" && value==2) || key==L"seek" || key==L"seekPercent" || key==L"file" || key==L"resetFile" || key==L"offset" ||
+    if(key==L"openPlayer" || key==L"alignClock" || (key==L"barPress" && value==2) || key==L"seek" || key==L"seekPercent" || key==L"file" || key==L"resetFile" || key==L"offset" ||
        key==L"artFile" || key==L"resetArt" ||
        key==L"repeat" || key==L"shuffle" || key==L"bookmark" || key==L"toggle" || key==L"prev" || key==L"next")
         return track.source+L"/"+identity;
@@ -184,6 +187,14 @@ wstring App::target(wstring_view key,int value) const {
 }
 void App::post(wstring_view key,int value,int origin) {
     if(key.empty() || key==L"drag")return;
+    if(origin==Quick) {
+        if(!views[Quick].visible)return;
+        const bool live=key==L"finish" || key==L"barHeart" || key==L"edgeGlow" ||
+            key==L"widthMode" || key==L"fitFloat" || (key==L"quickSpectrum" && prefs.get(L"spectrum"));
+        if(!live)activate(Quick,false);
+        if(key==L"close")return;
+        origin=quickOrigin;
+    }
     if((key==L"mixDrag" || key==L"range") && !actions.empty() && actions.back().key==key &&
         actions.back().value/10001==value/10001)actions.pop_back();
     if(actions.size()<128)actions.push_back({wstring(key),value,origin,target(key,value)});
@@ -221,7 +232,8 @@ void App::layout(bool recheck) {
     auto place=[&](int i,RECT r,float z,bool top) {
         if(views[i].visible || i==Bar)views[i].place(r,z,top);
     };
-    auto slot=capsule_slot(d,blocked,prefs.get(L"width"),prefs.get(L"position"),prefs.get(L"freeX"),prefs.get(L"freeY"));
+    auto slot=capsule_slot(d,blocked,capsule_width(Bar),prefs.get(L"position"),prefs.get(L"freeX"),prefs.get(L"freeY"),
+                           fit_mode(Bar)==0?prefs.get(L"autoLimit"):0);
     fit_edges(slot,d,blocked,prefs.get(L"barCorner")!=0,prefs.get(L"barFullHeight")!=0);
     isDocked=slot.inside;isVertical=slot.vertical;
     bool inFocus=views[Focus].visible && !IsIconic(views[Focus].window) && prefs.get(L"fullscreen") && fd.monitor==d.monitor;
@@ -245,6 +257,7 @@ void App::layout(bool recheck) {
         onFloat?floating_panel(pd,anchor,panelW,panelH):anchor_panel(pd,anchor,panelW,panelH);
     place(Panel,panel,panelScale,true);
     popup_layout();
+    if(views[Quick].visible)quick_layout();
     if(views[Focus].visible) {
         bool fill=prefs.get(L"fullscreen")!=0;
         float z=fd.dpi/96.f;
@@ -287,6 +300,7 @@ void App::layout(bool recheck) {
 
 void App::activate(int index,bool visible) {
     if(index<0 || index>=ViewCount)return;
+    if(index==Quick){menuOpen=visible;quickFocus=-1;lastActivity=now;}
     if(index==Settings && !visible)cancel_tag_drag();
     if(index==Panel)reset_panel();
     if(visible && (index==Settings || index==Focus) && panelClosing)activate(Panel,false);
@@ -321,7 +335,7 @@ void App::present(int i,bool ok) {
     if(idle && idleStart)++idlePaints;
     if(v.visible && !v.shown && !quiet) {
         if(i==Panel)lastActivity=ticks();
-        v.show(true,i==Settings || i==Focus);
+        v.show(true,i==Settings || i==Focus || i==Quick);
     }
 }
 
@@ -406,6 +420,7 @@ bool App::step(int delay) {
             nextCheck=now+300;
         }
         overlay_tick();
+        fit_tick();
         photo_tick();
         if(needLayout || now>=nextLayout)layout(now>=nextLayout);
     }

@@ -279,21 +279,145 @@ int timeline_position(int raw, int length, int64_t age, double rate, bool playin
     return int(clamp<int64_t>(int64_t(raw)+elapsed,0,length>0 ? length : INT_MAX));
 }
 
-bool PlaybackClock::align(Track& track,int position,Tick now) {
-    if(!boundAt || !track.can_align() || position<0 || (track.duration && position>=track.duration))return false;
-    track.position=position;track.sampled=now;endOverrun=0;
+namespace {
+bool resumable(Track const& t) {
+    return t.source.starts_with(L"smtc/") && t.player==L"网易云音乐" && t.can_align() &&
+        t.sampled && std::isfinite(t.rate) && t.rate>0 && t.rate<=16;
+}
+wstring clock_key(Track const& t) { return hex_id(t.source+L"\n"+t.identity()); }
+}
+
+ClockResume ClockResume::capture(Track const& t,Tick now) {
+    ClockResume r;
+    if(!resumable(t) || now<t.sampled || now-t.sampled>5000 ||
+       t.durationSource==DurationSource::SeekLimit || (t.duration && t.position>=t.duration))return r;
+    wcscpy_s(r.key,clock_key(t).c_str());
+    r.at=t.sampled;r.position=t.position;r.duration=t.duration;r.rate=t.rate;
+    r.loops=t.estimatedLoops;r.playing=t.playing;r.uncertain=t.uncertainStart;
+    r.canWrap=t.infer_loop() || t.repeat==1;
+    if(t.durationSource==DurationSource::ObservedCycle)r.localLength=LocalLength::Observed;
+    if(t.durationSource==DurationSource::Manual)r.localLength=LocalLength::Manual;
+    return r;
+}
+
+bool ClockResume::restore(Track& t,Tick now,ClockAnchor reason) const {
+    const bool restart=reason==ClockAnchor::Restart;
+    if((!restart && reason!=ClockAnchor::Reconnect) || !at || at>now || now-at>(restart?120000:10000) ||
+       !resumable(t) || t.anchor!=ClockAnchor::Joined || t.position || uint32_t(t.playing)!=playing || t.rate!=rate ||
+       position<0 || duration<0 || (duration && position>=duration) || uncertain>1 || canWrap>1 ||
+       localLength>LocalLength::Manual || (localLength==LocalLength::Manual && (duration<1000 || duration>=86400000)) ||
+       (t.duration && duration && t.duration!=duration) || key[16] || clock_key(t)!=key)return false;
+    int64_t elapsed=position+(playing?int64_t(double(now-at)*rate):0);
+    const int length=t.duration?t.duration:duration;
+    if(length && elapsed>=length) {
+        if(!canWrap || (t.repeat!=1 && (t.repeatKnown || t.repeat || (t.caps&Repeat))))return false;
+        elapsed%=length;
+    }
+    t.position=bounded_ms(elapsed);t.sampled=now;
+    if(localLength==LocalLength::Observed && duration>=30000 && !t.duration && !t.repeatKnown && !(t.caps&Repeat)) {
+        t.duration=duration;t.durationSource=DurationSource::ObservedCycle;
+    }
+    if(localLength==LocalLength::Manual && !t.reported_duration()) {
+        t.duration=duration;t.durationSource=DurationSource::Manual;
+    }
+    t.estimatedLoops=loops;t.uncertainStart=uncertain!=0;
+    t.anchor=reason;t.anchoredAt=now;
     return true;
 }
 
-void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now, int metadataMs) {
+bool PlaybackClock::align(Track& track,int position,Tick now,std::optional<int> manualDuration) {
+    if(!boundAt || !track.can_align() || position<0 || position>=86400000)return false;
+    const auto length=manualDuration.value_or(track.duration);
+    if((length && position>=length) || (manualDuration && (track.reported_duration() ||
+        (length==0?track.durationSource!=DurationSource::Manual:(length<1000 || length>=86400000)))))return false;
+    if(manualDuration) {
+        track.duration=length;
+        track.durationSource=length?DurationSource::Manual:DurationSource::Player;
+        track.estimatedLoops=0;
+    }
+    track.position=position;track.sampled=now;endOverrun=0;
+    track.anchor=ClockAnchor::Manual;track.anchoredAt=now;track.uncertainStart=false;
+    track.cycleMs=candidateMs=0;previousPulse={};cycleStart=0;
+    return true;
+}
+
+bool PlaybackClock::on_activity(Track& t,ActivityPulse pulse,Tick now,int lastCue) {
+    // Buffering, device moves and skips can all briefly idle a render session.
+    // Only a second gap on that very same session at the song's period can
+    // correct phase. Never infer a duration from one gap or a lyric timestamp.
+    if(!t.observe_cycles() || !resumable(t) ||
+       !pulse.session || pulse.resumed<pulse.session || pulse.resumed<=boundAt ||
+       pulse.resumed<=t.anchoredAt || pulse.resumed>now || now-pulse.resumed>3500 ||
+       pulse.resumed<=previousPulse.resumed)return false;
+    auto before=std::exchange(previousPulse,pulse);
+    if(before.session!=pulse.session) {
+        candidateMs=0;
+        // A witnessed song change provides a first possible start. Attaching
+        // to an already playing song never counts as a boundary.
+        if(!before.session && cycleStart && pulse.resumed>=cycleStart+30000 && pulse.resumed-cycleStart<=3600000)
+            candidateMs=int(pulse.resumed-cycleStart);
+        cycleStart=0;
+        return false;
+    }
+    const double period=double(pulse.resumed-before.resumed)*t.rate;
+    if(period<30000 || period>3600000){candidateMs=0;return false;}
+    const int span=int(std::round(period));
+    const int position=int(double(now-pulse.resumed)*t.rate);
+    if(position>=(t.duration?t.duration:span))return false;
+    const int length=t.duration?t.duration:span;
+    if(t.duration) {
+        if(std::abs(span-t.duration)>clamp(t.duration/100,750,2500))return false;
+    } else {
+        // Only two independent, agreeing intervals may supply a length. A
+        // lyric timestamp can reject an implausible span but never supply it.
+        const int prior=std::exchange(candidateMs,span);
+        if(lastCue<=0 || lastCue>=span || span-lastCue>min(45000,span/3))return false;
+        if(!prior) {
+            // Joined mid-track with neither a clock nor a duration. A pair of
+            // short gaps enclosing a plausible full song lets lyrics follow
+            // the second edge provisionally, one play before confirmation.
+            // Don't change a real, manual or already adjusted start, expose a
+            // length, or enable modulo playback on this evidence alone.
+            const bool joined=t.uncertainStart && t.anchor==ClockAnchor::Joined;
+            const bool switched=t.anchor==ClockAnchor::TrackChange && before.resumed>=t.anchoredAt &&
+                before.resumed-t.anchoredAt<=2000;
+            if((!joined && !switched) || t.position<=lastCue ||
+               t.rate!=1.0 || !before.brief || !pulse.brief)return false;
+            t.position=position;t.sampled=now;endOverrun=0;
+            t.anchor=ClockAnchor::CycleCandidate;t.anchoredAt=pulse.resumed;t.uncertainStart=true;
+            t.cycleMs=span;
+            return true;
+        }
+        if(std::abs(prior-span)>1200 || lastCue>=prior || prior-lastCue>min(45000,prior/3))return false;
+    }
+    // A manual anchor can span several plays without a known length. Only
+    // accept a new period if its phase agrees with the user's calibration.
+    if(t.anchor==ClockAnchor::Manual) {
+        const int diff=std::abs(t.position-position)%length;
+        if(min(diff,length-diff)>2500)return false;
+    }
+    if(!t.duration){t.duration=length;t.durationSource=DurationSource::ObservedCycle;}
+    t.position=position;t.sampled=now;endOverrun=0;
+    t.anchor=ClockAnchor::AudioCycle;t.anchoredAt=pulse.resumed;t.uncertainStart=false;
+    t.cycleMs=span;
+    return true;
+}
+
+void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now,
+                          int metadataMs,int queueMs) {
     const bool same=boundAt && !next.title.empty() && next.source==last.source && next.identity()==last.identity();
-    if(!same){*this={};boundAt=now;}
+    const bool changedSong=boundAt && !same && next.source==last.source && !last.title.empty();
+    if(!same){*this={};boundAt=now;checkAt=now+60000;}
     const bool anchored=same && last.sampled;
     // A late player correction can arrive just beyond the old catalog length.
     // Project first, then apply the best duration from this sample exactly once.
     int expected=anchored?int(clamp(last.projected(now)+endOverrun,0.,double(INT_MAX))):0;
     endOverrun=0;
     next.estimatedLoops=same?last.estimatedLoops:0;
+    next.anchor=same?last.anchor:ClockAnchor::None;
+    next.anchoredAt=same?last.anchoredAt:0;
+    next.uncertainStart=same && last.uncertainStart;
+    next.cycleMs=same?last.cycleMs:0;
     const bool fresh=desktop && desktop->sampled && desktop->sampled>=boundAt && desktop->sampled<=now &&
         now-desktop->sampled<5500 && desktop->duration>0 && desktop->position>=0 && desktop->position<=desktop->duration;
     // MaxSeekTime can be a moving buffer limit. Only consider a stable
@@ -312,9 +436,20 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
         } else if(same && last.reported_duration()) {
             next.duration=last.duration;
             next.durationSource=last.durationSource;
+        } else if(same && last.durationSource==DurationSource::Manual && sample.raw<=0) {
+            next.duration=last.duration;
+            next.durationSource=DurationSource::Manual;
+        } else if(queueMs>=1000 && queueMs<86400000 && queueMs>=sample.raw &&
+                  next.player==L"网易云音乐" && next.source.starts_with(L"smtc/")) {
+            next.duration=queueMs;
+            next.durationSource=DurationSource::NetEaseQueue;
         } else if(metadataMs>0 && metadataMs>=sample.raw) {
             next.duration=metadataMs;
             next.durationSource=DurationSource::Metadata;
+        } else if(same && last.durationSource==DurationSource::ObservedCycle && sample.raw<=0 &&
+                  (next.repeat==1 || (!next.repeatKnown && !next.repeat && !(next.caps&Repeat)))) {
+            next.duration=last.duration;
+            next.durationSource=DurationSource::ObservedCycle;
         } else if(lastLimit>0 && now>=limitSince+600 && lastLimit>=sample.raw) {
             next.duration=lastLimit;
             next.durationSource=DurationSource::SeekLimit;
@@ -365,11 +500,13 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
         expected%=next.duration;
     int position=expected;
     bool measured=false;
+    ClockAnchor origin=ClockAnchor::Player;
     if(replay && (sample.raw!=0 || !sample.duration || sample.age>2000)) {
         // Metadata changed at the end but the timeline still belongs to the
         // previous play. Don't extrapolate its stale stamp into the new play.
         position=0;
         measured=true;
+        origin=ClockAnchor::Replay;
     } else if(valid && (sample.raw!=raw || seeked || replay)) {
         position=timeline_position(sample.raw,single?0:next.duration,sample.age,next.rate,next.playing);
         if(single)position%=next.duration;
@@ -377,6 +514,7 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
     } else if((!sample.duration || (cloud && frozen)) && desktopClock &&
               desktop->sampled>desktopAt && desktop->position!=desktopRaw) {
         position=desktop->position;
+        origin=ClockAnchor::Desktop;
         if(next.playing && (!anchored || last.playing))
             position=timeline_position(position,single?0:next.duration,now-desktop->sampled,next.rate,true);
         if(single)position%=next.duration;
@@ -386,19 +524,38 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
         // empty range may be stale. Never extrapolate from that UTC stamp.
         raw=0;
         measured=true;
+        origin=changedSong?ClockAnchor::TrackChange:ClockAnchor::Joined;
     }
+    if(measured) {
+        next.anchor=origin;next.anchoredAt=now;
+        next.uncertainStart=origin==ClockAnchor::Joined;
+        next.cycleMs=0;
+    }
+    if(measured || !next.playing || !last.playing || !next.localClock ||
+       next.rate!=last.rate || next.duration!=last.duration || next.repeat!=last.repeat ||
+       next.repeatKnown!=last.repeatKnown){previousPulse={};candidateMs=0;cycleStart=0;}
+    if(changedSong && next.observe_cycles() && next.anchor==ClockAnchor::TrackChange && next.rate==1)cycleStart=now;
+    // Keep the normal drift deadband for noisy publishers. Once a minute
+    // take the next genuinely moving, fresh sample even for a small offset.
+    // An empty, repeated or old sample never consumes the pending check.
+    const bool freshPlayer=origin==ClockAnchor::Player && updated && sample.raw>0 &&
+        sample.raw!=raw && sample.age>=0 && sample.age<=2500;
+    const bool freshWindow=origin==ClockAnchor::Desktop && desktopClock && now-desktop->sampled<=2500;
+    const bool reconcile=measured && anchored && last.playing && next.playing && now>=checkAt &&
+        (freshPlayer || freshWindow);
+    if(reconcile || seeked || replay || !next.playing)checkAt=now+60000;
     if(valid){raw=sample.raw;stamp=sample.stamp;}
     if(fresh){desktopAt=desktop->sampled;desktopRaw=desktop->position;}
     // A notification (even one with a fresh UTC timestamp) may just repeat
     // the last position. Keep advancing from the local anchor across those
     // events and freeze it at the pause edge, excluding time spent paused.
-    if(anchored && last.playing && next.playing && !seeked && !replay && std::abs(position-expected)<200)
+    if(anchored && last.playing && next.playing && !seeked && !replay && !reconcile && std::abs(position-expected)<200)
         position=expected;
     if(inferLoop && anchored && !measured && !seeked && !replay && position>=next.duration) {
         // Wait for a real track change at the boundary. Preserve the excess
         // across polls (and pause) so no polling delay accumulates per loop.
         int excess=position-next.duration;
-        if(last.playing && (next.estimatedLoops || (next.playing && excess>=min(1200,next.duration/5)))) {
+        if(last.playing && (next.repeating_locally() || (next.playing && excess>=min(1200,next.duration/5)))) {
             next.estimatedLoops+=uint32_t(position/next.duration);
             position%=next.duration;
         } else endOverrun=excess;

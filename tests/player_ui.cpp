@@ -67,7 +67,14 @@ int test(HWND h) {
     CHECK(readSplit(2) && !track.duration && !(track.caps&Seek)); // mismatched progress fraction
     CHECK(readSplit(3) && !track.duration && !(track.caps&Seek)); // two plausible end labels
     CHECK(readSplit(4) && track.duration==180000 && !(track.caps&Seek) && !change(Control::Seek,50000));
+    // A real duration and a read-only range suffice to read progress even
+    // without permission to change position. No implicit seek capability.
+    track.position=0;track.sampled=0;
+    CHECK(inspect_window(w,track) && track.position==25200 && track.sampled &&
+          !(track.caps&Seek) && !change(Control::Seek,50000));
     CHECK(readSplit(5) && !track.duration && !(track.caps&Seek));
+    track.duration=180000;
+    CHECK(inspect_window(w,track) && !track.sampled && !(track.caps&Seek));
     CHECK(readSplit(0) && track.duration==180000);
     CHECK(readSplit(6) && track.position==25000 && track.duration==180000); // long playlist
     CHECK(readSplit(3) && !track.duration && !(track.caps&Seek));

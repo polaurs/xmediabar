@@ -12,6 +12,20 @@ $expected = [ordered]@{
     XMBLicense='LICENSE.txt'; XMBRuntime='XTSC.txt'
 }
 $notices = @{ 'LICENSE.txt'='LICENSE'; 'XTSC.txt'='docs/licenses/XTSC.txt'; 'START.txt'='docs/START.txt' }
+# Check the exact portable binaries also used by the MSI. Include UTF-16
+# strings with either alignment as well as plain and UTF-8 path prefixes.
+$checkout = [regex]::Escape((Split-Path -Parent $PSScriptRoot))
+foreach ($binary in 'XMediaBar.exe','xmbhost.dll','XMBLink.exe') {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path "$pwd/build/portable" $binary))
+    $profilePath = '(?i)[a-z]:[\\/]Users[\\/][^\\/\x00]+[\\/]'
+    foreach ($text in @([Text.Encoding]::UTF8.GetString($bytes),
+                         [Text.Encoding]::Unicode.GetString($bytes),
+                         [Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1))) {
+        if ($text -match $profilePath -or $text -match $checkout) {
+            throw "Local build path embedded in $binary"
+        }
+    }
+}
 foreach ($file in $notices.GetEnumerator()) {
     if ((Get-FileHash -LiteralPath $file.Value).Hash -ne (Get-FileHash -LiteralPath "build/portable/$($file.Key)").Hash) {
         throw "Missing or changed notice in portable build: $($file.Key)"
@@ -53,6 +67,22 @@ foreach ($sequence in 'InstallUISequence','InstallExecuteSequence') {
 if ('InstallFiles' -notin $actions -or 'RemoveFiles' -notin $actions -or $actions[-1] -ne 'InstallFinalize') {
     throw 'Incomplete execution sequence.'
 }
+$finish = "FROM ~InstallUISequence~ WHERE ~Action~='XmbReady'"
+if ((Get-MsiColumn $database "SELECT ~Sequence~ $finish") -ne '-1' -or
+    (Get-MsiColumn $database "SELECT ~Condition~ $finish") -ne 'UILevel = 5 AND NOT REMOVE AND NOT UPGRADINGPRODUCTCODE' -or
+    'XmbReady' -in $actions) {
+    throw 'Completion dialog must only follow successful interactive installs.'
+}
+$dialog = "FROM ~Dialog~ WHERE ~Dialog~='XmbReady'"
+$controls = "FROM ~Control~ WHERE ~Dialog_~='XmbReady'"
+$close = "FROM ~ControlEvent~ WHERE ~Dialog_~='XmbReady' AND ~Control_~='Finish' AND ~Event~='EndDialog'"
+if ((Get-MsiColumn $database "SELECT ~Control_Default~ $dialog") -ne 'Finish' -or
+    (Get-MsiColumn $database "SELECT ~Text~ $controls AND ~Control~='LaunchHint'") -notlike '*Start menu*XMediaBar*' -or
+    (Get-MsiColumn $database "SELECT ~Text~ $controls AND ~Control~='Path'") -ne '[INSTALLDIR]XMediaBar.exe' -or
+    (Get-MsiColumn $database "SELECT ~Argument~ $close") -ne 'Return') {
+    throw 'Missing launch instructions or success button in setup.'
+}
+Write-Host 'Verified local path exclusion and successful interactive setup dialog.'
 $view = Invoke-MsiMethod $database OpenView @("SELECT ~Data~ FROM ~_Streams~ WHERE ~Name~='payload.cab'".Replace('~',[char]96))
 [void](Invoke-MsiMethod $view Execute)
 $record = Invoke-MsiMethod $view Fetch

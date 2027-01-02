@@ -69,6 +69,12 @@ void App::exercise_step() {
     };
     auto& floating=views[Float];
     auto& panel=views[Panel];
+    auto& pill=views[Bar];
+    auto& quick=views[Quick];
+    auto rightClick=[&](int index){
+        auto& v=views[index];
+        SendMessageW(v.window,WM_RBUTTONUP,0,MAKELPARAM(width(v.rect)/2,height(v.rect)/2));
+    };
     auto through=[&](int i){return (GetWindowLongPtrW(views[i].window,GWL_EXSTYLE)&WS_EX_TRANSPARENT)!=0;};
     switch(frameNo) {
         case 1:require(demo && quiet && !persist && document() && track.playing,"isolated startup");break;
@@ -271,6 +277,9 @@ void App::exercise_step() {
             click(Settings,L"searchOpen",1);break;
         case 123:type(L"灵动岛");key(Settings,VK_RETURN);break;
         case 124:require(!searchOpen && page==9 && !subPage && get(L"mode")==0,"find capsule modes");
+            // Fixed-width positioning contract. Automatic sizing has its own
+            // cue transitions and pointer/drag cases below.
+            set(L"fitFloat",0);
             click(Settings,L"mode",2);break;
         case 125:require(get(L"mode")==2 && floating.visible && !views[Bar].visible && floating.top,"lower only");
             require(floating.rect.left==485 && floating.rect.top==639 && height(floating.rect)==66,"lower at 84 percent");
@@ -625,7 +634,150 @@ void App::exercise_step() {
             set(L"searchOpen",1);searchText=L"遥测";break;
         case 297:click(Settings,L"searchPick",41);break;
         case 298:require(!searchOpen && page==8 && subPage==3,"find local diagnostics");break;
-        case 299:
+        case 299:{
+            require(prefs.temporary && demo && quiet && !single,"keep the new cases isolated");
+            prefs=Preferences{};prefs.temporary=true;
+            for(int i:{Focus,Card,Panel,Deck})activate(i,false);
+            for(int i:{Bar,Float})SendMessageW(views[i].window,WM_MOUSELEAVE,0,0);
+            fakeFullscreen=full=false;volumeEnd=noticeEnd=0;
+            demoPlaying=true;demo_track(0);choose_mode(0);set(L"smoothWidth",0);
+            set(L"page",0);set(L"subPage",7);break;
+        }
+        case 300:
+            require(!page && subPage==7 && !get(L"width"),"appearance destination and auto default");
+            click(Settings,L"finish",0);click(Settings,L"sampleLight",1);click(Settings,L"glassSample",2);break;
+        case 301:
+            require(!get(L"barGlass") && sampleLight && glassSample==2 && playing(),"preview does not pause the player");
+            click(Settings,L"finish",2);click(Settings,L"glassSample",0);click(Settings,L"widthMode",1);break;
+        case 302:
+            require(get(L"barGlass") && get(L"barFinish")==2 && get(L"width")==336,"cover tint and fixed size");
+            click(Settings,L"range",0,0.5f);break;
+        case 303:
+            require(get(L"width")==384 && width(pill.rect)==384,"live fixed-width slider");
+            click(Settings,L"widthMode",0);break;
+        case 304:
+            require(!get(L"width") && get(L"lastWidth")==384,"preserve fixed width");
+            click(Settings,L"inspectPart",2);break;
+        case 305:
+            require(subPage==8,"frequency preview deep-link");
+            click(Settings,L"edgeStyle",2);click(Settings,L"waveStyle",2);click(Settings,L"mirror",-10000);break;
+        case 306:
+            require(get(L"edgeStyle")==2 && get(L"waveStyle")==2 && get(L"mirror"),"continuous mirrored waveform");
+            click(Settings,L"range",22,0.5f);click(Settings,L"range",23,0.5f);break;
+        case 307:
+            require(get(L"edgePower")==55 && get(L"waveHeight")==95,"light and amplitude slider routing");
+            click(Settings,L"waveStyle",0);rightClick(Bar);break;
+        case 308:
+            require(quick.visible && menuOpen && quick.rect.bottom<=screens[0].work.bottom && !get(L"waveStyle"),"open quick panel above taskbar");
+            click(Quick,L"finish",3);click(Quick,L"barHeart",-10000);click(Quick,L"edgeGlow",-10000);break;
+        case 309:
+            require(quick.visible && get(L"barFinish")==3 && get(L"barHeart") && !get(L"edgeGlow"),"live quick switches");
+            click(Quick,L"widthMode",1);click(Quick,L"quickSpectrum");break;
+        case 310:
+            require(get(L"width")==384 && !get(L"barSpectrum") && get(L"spectrum")==1,"quick width and independent visibility");
+            key(Quick,VK_TAB);require(quickFocus==0,"keyboard focuses first tile");
+            key(Quick,VK_ESCAPE);require(!quick.visible && !menuOpen,"dismiss with Escape");rightClick(Bar);break;
+        case 311:click(Quick,L"panel");break;
+        case 312:
+            require(!quick.visible && !menuOpen && panel.visible && flyoutOrigin==Bar,"use original anchor after menu");
+            activate(Panel,false);set(L"spectrum",0);rightClick(Bar);break;
+        case 313:click(Quick,L"quickSpectrum");break;
+        case 314:
+            require(!quick.visible && !page && subPage==8 && !get(L"spectrum"),"disabled capture stays disabled");
+            set(L"searchOpen",1);searchText=L"玻璃光效";break;
+        case 315:key(Settings,VK_RETURN);break;
+        case 316:
+            require(!searchOpen && page==0 && subPage==8,"find edge lighting");
+            set(L"searchOpen",1);searchText=L"自适应歌词宽度";break;
+        case 317:key(Settings,VK_RETURN);break;
+        case 318:{
+            require(!searchOpen && page==0 && subPage==7,"find automatic lyric width");
+            auto doc=make_shared<LyricResult>();doc->doc.identity=identity;
+            doc->doc.lines={{0,4000,L"短句",L"",L"",{}},
+                {4000,8000,L"一行很长的测试文字用来确认胶囊不会越过设定宽度和任务栏的可用区域",L"",L"",{}},
+                {8000,12000,L"Mixed 宽度测试 12345",L"",L"",{}}};
+            lyrics=doc;++documentSerial;
+            track.position=1200;track.sampled=now;track.playing=demoPlaying=false;
+            set(L"width",0);set(L"autoLimit",410);set(L"barHeart",0);set(L"twoLines",0);
+            set(L"spectrum",1);set(L"barSpectrum",1);set(L"edgeGlow",1);
+            update_clock();break;
+        }
+        case 319:
+            require(row==0 && width(pill.rect)>=180 && width(pill.rect)<275,"short cue uses measured content");
+            SendMessageW(pill.window,WM_MOUSEMOVE,0,MAKELPARAM(32,18));
+            track.position=5200;update_clock();break;
+        case 320:
+            require(row==1 && pill.fit.goal==410 && width(pill.rect)<275,"hold under pointer despite a long cue");
+            SendMessageW(pill.window,WM_MOUSELEAVE,0,0);break;
+        case 321:
+            require(width(pill.rect)==410,"bounded long line after mouse leaves");
+            track.position=9100;update_clock();break;
+        case 322:
+            require(row==2 && width(pill.rect)>240 && width(pill.rect)<410,"mixed glyph advances");
+            set(L"width",345);track.position=1200;update_clock();break;
+        case 323:
+            require(width(pill.rect)==345,"fixed width unchanged on cue switch");
+            set(L"width",0);set(L"floatScreen",1);set(L"floatHideBar",0);
+            choose_mode(2);layout(false);break;
+        case 324:
+            require(floating.visible && pill.visible && floating.scale==1.5f && floating.fit.mode==2,"dual displays size independently");
+            require(std::abs(floating.rect.left+floating.rect.right+1920)<=1 && width(floating.rect)<550,"short lower line centered");
+            track.position=5400;update_clock();break;
+        case 325:
+            require(width(pill.rect)==410 && width(floating.rect)==615 &&
+                    std::abs(floating.rect.left+floating.rect.right+1920)<=1,"long line at 100 and 150 percent");
+            rightClick(Float);break;
+        case 326:
+            require(quickOrigin==Float && quick.visible && quick.scale==1.5f && quick.rect.left>=-1920 &&
+                    quick.rect.right<=0 && quick.rect.bottom<=floating.rect.top,"quick placement on second screen");
+            click(Quick,L"fitFloat",-10000);break;
+        case 327:
+            require(!get(L"fitFloat") && width(floating.rect)==465 && width(pill.rect)==410,"separate float width");
+            click(Quick,L"mode",1);break;
+        case 328:
+            require(get(L"mode")==1 && !quick.visible && !menuOpen,"switch to island from quick panel");
+            islandUntil=islandHover=0;islandOpen=0;set(L"fitFloat",1);
+            track.position=1000;update_clock();break;
+        case 329:
+            require(width(floating.rect)==246 && height(floating.rect)==72 && floating.rect.top==18,"collapsed island floor");
+            track.position=5100;update_clock();break;
+        case 330:
+            require(width(floating.rect)==615 && floating.rect.top==18 && std::abs(floating.rect.left+floating.rect.right+1920)<=1,
+                    "long island cue center and vertical anchor");
+            rightClick(Float);break;
+        case 331:
+            require(quick.visible && quick.rect.top>=floating.rect.bottom,"island menu opens below it");
+            SendMessageW(quick.window,WM_ACTIVATE,WA_INACTIVE,0);
+            require(!quick.visible && !menuOpen,"dismiss on lost activation");
+            choose_mode(3);set(L"floatWidth",372);layout(false);break;
+        case 332:
+            require(!get(L"fitFloat") && width(floating.rect)==558,"float slider restores a fixed width");
+            set(L"fitFloat",1);track.position=100;update_clock();break;
+        case 333:
+            require(floating.fit.mode==3 && width(floating.rect)<465 && width(pill.rect)<275,"floating row adapts after re-enable");
+            rightClick(Float);break;
+        case 334:click(Quick,L"studio",7);break;
+        case 335:
+            require(!page && subPage==7 && !quick.visible && views[Settings].visible,"appearance opens from floating shortcut");
+            pageClick(1);break;
+        case 336:click(Settings,L"subPage",7);break;
+        case 337:
+            require(page==1 && subPage==7 && !get(L"liveSMTC"),"no fabricated session in demo");
+            click(Settings,L"subPage",1);break;
+        case 338:
+            require(subPage==1 && get(L"desktop") && get(L"cloudQueue"),"desktop duration preference");
+            click(Settings,L"cloudQueue",-10000);break;
+        case 339:
+            require(!get(L"cloudQueue") && get(L"desktop"),"disable queue separately");
+            click(Settings,L"desktop",-10000);break;
+        case 340:
+            require(!get(L"desktop"),"disable desktop");
+            click(Settings,L"desktop",-10000);break;
+        case 341:
+            require(get(L"desktop") && !get(L"cloudQueue"),"respect per-source duration preference");
+            click(Settings,L"cloudQueue",-10000);break;
+        case 342:
+            require(get(L"cloudQueue") && !prefs.options().cloudQueue,"demo never reads the real playlist");
             require(prefs.temporary && demo && quiet && !tray.hWnd && !hotkeys && !single,"external effects");
             if(run)std::printf("XMediaBar %d hidden UI steps passed (%d windows, 2 simulated displays, 100/150%% DPI)\n",frameNo,ViewCount);
             run=false;break;

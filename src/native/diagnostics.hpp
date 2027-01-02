@@ -7,7 +7,7 @@ inline constexpr uint64_t budget=60'000'000;
 inline constexpr size_t maxReport=64*1024, maxCount=1024;
 enum class Fault {
     LyricMismatch, MissingClock, InferredLoop, AtEnd, SlowLyrics, MediaTimeout,
-    SlowFrame, DrawFailed, UiStall, HighCpu, HighMemory, GuiHandles, Count
+    SlowFrame, DrawFailed, UiStall, HighCpu, HighMemory, GuiHandles, PastLastCue, Count
 };
 PCWSTR label(Fault reason);
 struct File {

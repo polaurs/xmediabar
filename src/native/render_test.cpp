@@ -15,6 +15,79 @@ void App::render_setup() {
     searchOpen=false;searchText.clear();searchIndex=0;
     phase=7.5f;spin=0.22f;volumeEnd=0;noticeEnd=0;
     gallery=false;isVertical=false;isDocked=true;
+    if(frame>=91) {
+        prefs=Preferences{};prefs.temporary=true;
+        demo=true;demoPlaying=true;demo_track(0);demo=false;
+        page=1;subPage=frame>=93?1:7;
+        prefs.set(L"desktop",frame!=94);
+        prefs.set(L"theme",frame%2?1:2);
+        track.player=L"网易云音乐";track.source=L"smtc/cloudmusic.exe";
+        track.position=38200;track.sampled=now;track.duration=259640;
+        auto session=make_shared<MediaState>();
+        session->fields.readAt=now;
+        if(frame==91) {
+            track.localClock=true;track.caps=Toggle|Previous|Next;track.uncertainStart=true;
+            track.durationSource=DurationSource::NetEaseQueue;track.anchor=ClockAnchor::Joined;
+            session->fields.timeline={0,0,-1,0};
+        } else {
+            track.localClock=false;track.caps=Toggle|Seek;track.uncertainStart=false;
+            track.durationSource=DurationSource::Player;track.anchor=ClockAnchor::Player;
+            session->fields.timeline={37100,259640,1100,1};session->fields.seek=true;
+            session->fields.repeat=1;session->fields.shuffle=0;session->fields.rateMilli=1000;
+        }
+        session->track=track;snapshot=session;
+        show(Settings,836,636,frame%2?1.5f:1.f);
+        return;
+    }
+    if(frame>=88) {
+        // Time beyond the last lyric, manual browsing, and the provisional
+        // phase before the next full period confirms the unknown length.
+        prefs=Preferences{};prefs.temporary=true;
+        demo=true;demoPlaying=true;demo_track(0);demo=false;
+        track.player=L"网易云音乐";track.source=L"smtc/cloudmusic.exe";
+        track.caps=Toggle|Previous|Next;track.localClock=true;track.repeat=0;
+        track.duration=0;track.position=frame==90?26600:648516;track.sampled=now;
+        track.uncertainStart=true;
+        track.anchor=frame==90?ClockAnchor::CycleCandidate:ClockAnchor::Joined;
+        views[Panel].follow();views[Card].follow();
+        if(frame==89){views[Panel].browseRow=4;views[Panel].browseUntil=now+5000;}
+        show(Panel,420,554,frame==89?1.5f:1.f);
+        if(frame!=89)show(Bar,380,44,1.5f);
+        if(frame==88)show(Card,376,478);
+        return;
+    }
+    if(frame>=80) {
+        // Keep timing, width, DPI and all other options identical across
+        // finish and spectrum comparisons. Only in-memory fixtures are used.
+        prefs=Preferences{};prefs.temporary=true;
+        demo=true;demoPlaying=true;demo_track(0);track.position=26600;track.sampled=now;
+        noticeEnd=0;islandOpen=0;
+        page=0;subPage=(frame==81 || frame==83)?8:7;
+        sampleLight=frame==82 || frame==83;
+        glassSample=frame==87?2:frame==82?1:0;
+        prefs.set(L"barGlass",frame!=80 && frame!=87);
+        prefs.set(L"barFinish",frame==82?2:frame==83?3:1);
+        prefs.set(L"waveStyle",frame==84?1:frame==85?2:0);
+        prefs.set(L"edgeGlow",frame!=87);
+        if(frame==86)phase=11.6f;
+        if(frame==87)prefs.set(L"spectrum",0);
+        show(Bar,380,44,1.5f);
+        if(frame<=83 || frame==87)show(Settings,836,636,sampleLight?1.5f:1.f);
+        if(frame==80 || frame==82) {
+            quickOrigin=Bar;
+            if(frame==82){
+                demo=false;track.caps&=~Seek;track.localClock=true;
+                prefs.set(L"telemetry",1);
+            }
+            show(Quick,352,436,sampleLight?1.5f:1.f);
+        }
+        if(frame==81 || frame==83) {
+            prefs.set(L"floating",1);prefs.set(L"floatMode",frame==81?1:2);
+            if(frame==81)show(Float,270,48,1.5f);
+            else show(Float,412,66,1.5f);
+        }
+        return;
+    }
     if(frame==11) {
         identity.clear();lyrics.reset();song={};track={};mix={};volume=-1;sourceStatus=L"等待播放器开始播放";
     } else {
@@ -118,11 +191,11 @@ void App::render_setup() {
         prefs.set(L"updateAuto",0);
         if(frame==77 || frame==78) {
             auto& r=updateInfo.release;
-            r.version=L"0.1.14-beta";r.newer=true;
-            r.msi={L"XMediaBar-0.1.14-beta-win-x64.msi",wstring(64,L'0'),1138688};
-            r.zip={L"XMediaBar-0.1.14-beta-win-x64.zip",wstring(64,L'0'),1113046};
+            r.version=L"0.1.16-beta";r.newer=true;
+            r.msi={L"XMediaBar-0.1.16-beta-win-x64.msi",wstring(64,L'0'),1138688};
+            r.zip={L"XMediaBar-0.1.16-beta-win-x64.zip",wstring(64,L'0'),1113046};
             updateInfo.remote=true;
-            updateInfo.message=L"发现新版本 0.1.14-beta  ·  请选择要下载的文件";
+            updateInfo.message=L"发现新版本 0.1.16-beta  ·  请选择要下载的文件";
             if(frame==78) {
                 prefs.set(L"theme",2);
                 updateInfo.file=r.msi.name;
@@ -148,8 +221,10 @@ void App::render_setup() {
             show(Settings,836,636,frame==73?1.f:1.5f);
         } else {
             track.caps&=~Seek;track.localClock=true;track.durationSource=DurationSource::Metadata;
+            track.uncertainStart=true;track.anchor=ClockAnchor::Joined;
             auto& panel=views[Panel];panel.browseRow=4;panel.browseUntil=now+5500;
             show(Panel,420,554);
+            views[Card].follow();show(Card,376,478);
         }
     }
     if(frame>=70 && frame<=72) {
@@ -166,7 +241,10 @@ void App::render_setup() {
             fake->track=track;snapshot=fake;
             demo=false;page=1;subPage=0;
             show(Settings,836,636,1.5f);
-        } else show(Panel,420,554,1.5f);
+        } else {
+            if(frame==71){demo=false;track.localClock=true;track.anchor=ClockAnchor::Restart;}
+            show(Panel,420,554,1.5f);
+        }
     }
     if(frame>=63 && frame<=69){
         // The same demo title can be played by either app. Its lyric provider
@@ -273,12 +351,53 @@ bool App::capture(int index,void const* pixels,int w,int h) {
     auto has=[&](wstring_view key){return std::any_of(view.hits.begin(),view.hits.end(),
         [key](Hit const& hit){return hit.action==key;});};
     if(index==Settings && frameNo==40 && !has(L"fontPick"))return false;
+    if((index==Panel || index==Card) && frameNo>=88) {
+        if(has(L"seek") || has(L"jump") || text(L"total")!=L"--:--")return false;
+        if(frameNo==88 && (row!=-1 || !waitingForClock || text(L"elapsed")!=L"--:--" ||
+                           !has(L"alignClock") || !has(L"browse") || !has(L"lyricPad")))return false;
+        if(frameNo==89 && (!has(L"alignLyrics") || !has(L"follow") || has(L"alignClock")))return false;
+        if(frameNo==90 && (row<0 || waitingForClock || !has(L"alignClock") ||
+                           text(L"clockAction")!=L"循环待确认 · 校准"))return false;
+    }
+    if(index==Settings && frameNo>=91) {
+        if(frameNo==91 && (!has(L"alignClock") || text(L"sessionValue",0)!=L"未提供" ||
+            text(L"sessionValue",1)!=L"未提供" || text(L"sessionValue",4)!=L"未提供" ||
+            text(L"clockLength")!=L"网易云本地时长 4:19"))return false;
+        if(frameNo==92 && (has(L"alignClock") || text(L"sessionValue",0)!=L"0:37" ||
+            text(L"sessionValue",1)!=L"4:19" || text(L"sessionValue",4)!=L"单曲循环"))return false;
+        if(frameNo>=93 && (!has(L"desktop") || has(L"cloudQueue")!=(frameNo==93)))return false;
+    }
+    if(frameNo>=80 && frameNo<=87 && index==Settings) {
+        if(!has(L"sampleLight") || !has(L"glassSample") || !has(L"inspectPart"))return false;
+        if(subPage==7 && (!has(L"finish") || !has(L"widthMode") || !has(L"fitFloat")))return false;
+        if(subPage==8 && (!has(L"edgeGlow") || !has(L"waveStyle") || !has(L"spectrum")))return false;
+    }
+    if(index==Quick){
+        if(!has(L"quickMore") || !has(L"finish") || !has(L"mode") || !has(L"studio") ||
+           has(L"alignClock")!=(frameNo==82) || has(L"diagMark")!=(frameNo==82))return false;
+    }
+    if(frameNo>=80 && (index==Settings || index==Quick)){
+        for(auto const& item:view.hits){
+            RECT r=item.rect;
+            if(r.left<0 || r.top<0 || r.right>w || r.bottom>h)return false;
+            auto center=view.hit((r.left+r.right)/2,(r.top+r.bottom)/2);
+            if(center.action!=item.action || center.value!=item.value)return false;
+        }
+    }
     if(index==Settings && frameNo==42 && !has(L"photoRemove"))return false;
     if(index==Settings && frameNo==46 && !has(L"watchPlayer"))return false;
     if(index==Settings && frameNo==73 && (!has(L"telemetry") || has(L"diagMark") || has(L"diagIssues")))return false;
     if(index==Settings && frameNo==74 && (!has(L"telemetry") || !has(L"diagMark") || !has(L"diagClear") ||
         !has(L"diagPreview") || !has(L"diagExport") || !has(L"diagIssues") || !has(L"diagPage")))return false;
-    if(index==Panel && frameNo==75 && (!has(L"alignLyrics") || !has(L"follow") || has(L"seek")))return false;
+    if(index==Panel && frameNo==75 && (!has(L"alignLyrics") || !has(L"follow") || has(L"seek") || has(L"alignClock")))return false;
+    if(index==Card && frameNo==75 && (!has(L"alignClock") || has(L"seek") || has(L"alignLyrics")))return false;
+    if((index==Card && frameNo==75) || (index==Panel && frameNo==71)){
+        auto button=std::find_if(view.hits.begin(),view.hits.end(),[](Hit const& hit){return hit.action==L"alignClock";});
+        if(button==view.hits.end() || button->binding!=target(L"alignClock",0))return false;
+        auto rect=button->rect;
+        for(int x:{rect.left+2,(rect.left+rect.right)/2,rect.right-3})
+            if(view.hit(x,(rect.top+rect.bottom)/2).action!=L"alignClock")return false;
+    }
     if(index==Settings && frameNo>=76 && frameNo<=79) {
         auto online=!release_host().empty();
         if(has(L"updateAuto")!=online || has(L"updatePage")!=github_releases() ||
@@ -309,7 +428,7 @@ bool App::capture(int index,void const* pixels,int w,int h) {
     if(index==Settings && (frameNo==30 || frameNo==32) && !has(L"mode"))return false;
     if(index==Float && (frameNo==31 || frameNo==32) && (!has(L"toggle") || !has(L"next")))return false;
     if(w!=width(view.rect) || h!=height(view.rect))return false;
-    const wchar_t* names[]={L"bar",L"panel",L"card",L"focus",L"settings",L"game",L"float",L"peek",L"deck"};
+    const wchar_t* names[]={L"bar",L"panel",L"card",L"focus",L"settings",L"game",L"float",L"peek",L"deck",L"quick"};
     static_assert(std::size(names)==ViewCount);
     wchar_t file[128]{};
     if(frameNo>12 && frameNo<=41 && index==Focus)swprintf_s(file,L"scene-%02d.png",frameNo-12);
@@ -317,7 +436,8 @@ bool App::capture(int index,void const* pixels,int w,int h) {
     const auto* bytes=static_cast<uint8_t const*>(pixels);
     size_t visible=0;
     for(size_t j=3;j<size_t(w)*h*4;j+=4)if(bytes[j]>20)++visible;
-    if(visible<size_t(w)*h/4 && index!=Game)return false;
+    const bool clear=(index==Bar || index==Float) && !prefs.get(L"barGlass");
+    if(visible<size_t(w)*h/(clear?30:4) && index!=Game)return false;
     return save_png(outDir/file,pixels,w,h);
 }
 } // namespace mb

@@ -164,12 +164,14 @@ struct Players::Worker {
     void run() {
         Apartment apartment;
         DesktopState state;
+        CloudQueue cloud;
         while (!wake->stop) {
             Options local;
             Track observed;
             std::deque<std::pair<Request,Track>> actions;
             {std::lock_guard lock(mutex);local=config;observed=interested;actions.swap(queue);}
             state.tracks.clear();state.observed.reset();
+            cloud.refresh(state,observed,local,ticks());
             try {
                 vector<PlayerWindow> windows=local.desktop?player_windows():vector<PlayerWindow>{};
                 HWND aimpWindow=local.desktop?FindWindowW(L"AIMP2_RemoteInfo",nullptr):nullptr;
@@ -242,7 +244,14 @@ struct Players::Worker {
                 for (auto const& w:windows) {
                     if(wake->stop)break;
                     if(!observed.source.empty() && w.label==observed.player) {
-                        if(!state.observed && inspect_window(w,observed))state.observed=observed;
+                        // Some players also own a mini window with the same
+                        // song title but no clock. Do not let it mask a
+                        // readable time in the main window.
+                        if(!state.observed || !state.observed->sampled) {
+                            auto candidate=observed;
+                            if(inspect_window(w,candidate) && (!state.observed || candidate.sampled))
+                                state.observed=std::move(candidate);
+                        }
                         continue;
                     }
                     if(seen.contains(w.label)) continue;
