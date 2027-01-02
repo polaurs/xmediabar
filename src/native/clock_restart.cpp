@@ -24,19 +24,7 @@ Moment moment() {
     return {ticks(),awake/10000};
 }
 Player cloud_player() {
-    DWORD pid=0;
-    for(auto const& w:player_windows())if(w.exe==L"cloudmusic.exe") {
-        if(pid && pid!=w.pid)return {};
-        pid=w.pid;
-    }
-    if(!pid)return {};
-    auto handle=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
-    if(!handle)return {};
-    FILETIME created{},exit{},kernel{},user{};
-    const bool ok=GetProcessTimes(handle,&created,&exit,&kernel,&user)!=FALSE;
-    CloseHandle(handle);
-    if(!ok)return {};
-    return {pid,(uint64_t(created.dwHighDateTime)<<32)|created.dwLowDateTime};
+    return cloud_process(player_windows());
 }
 }
 

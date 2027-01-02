@@ -154,6 +154,12 @@ int App::get(wstring_view key,int i) const {
         return word.length;
     }
     if(key==L"color")return artwork()?artwork()->tone:0x71dcc7;
+    if(key==L"waveColor" && i>=0 && i<6) {
+        static constexpr WavePalette fallback{};
+        auto const& picture=artwork();
+        auto const& palette=picture && prefs.get(L"waveCover")?picture->waveColors:fallback;
+        return int(i<3?palette.dark[i]:palette.light[i-3]);
+    }
     if(key==L"systemLight")return systemLight;
     if(key==L"systemColor")return systemColor;
     if(key==L"systemTransparent")return systemTransparent;
@@ -198,6 +204,7 @@ float App::scalar(wstring_view key,int i) const {
     if(key==L"panelOpacity")return panelProgress*panelProgress*(3-2*panelProgress);
     if(key==L"phase")return phase;
     if(key==L"spin")return spin;
+    if(key==L"islandAngle")return islandAngle;
     if(key==L"arm")return armPosition*armPosition*(3-2*armPosition);
     if(key==L"island")return islandOpen*islandOpen*(3-2*islandOpen);
     if(key==L"ripple")return now>=volumeEnd?1:clamp(1-float(volumeEnd-now)/1280,0.f,1.f);
@@ -226,6 +233,8 @@ wstring App::text(wstring_view key,int i) const {
         return track.sampled?L"播放器进度":L"等待有效进度";
     }
     if(key==L"clockLength")return duration_status(track);
+    if(key==L"clockGap" && track.localClock && track.gapAt && track.gapMs)
+        return L"最近一次音频中断 "+std::to_wstring(track.gapMs)+L" 毫秒，已从本地估时扣除。仍有偏差时可按句校准。";
     if(key==L"sessionValue" && snapshot && get(L"liveSMTC")) {
         const auto& f=snapshot->fields;
         const auto& sample=f.timeline;

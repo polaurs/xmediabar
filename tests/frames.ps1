@@ -2,8 +2,9 @@
 param([Parameter(Mandatory)][datetime]$Since,[string]$Folder='build/shots')
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
+$Folder=(Get-Item -LiteralPath $Folder).FullName
 $shots = @(Get-ChildItem -LiteralPath $Folder -Filter '*.png' | Where-Object LastWriteTimeUtc -ge $Since)
-if ($shots.Count -ne 190) { throw "Expected 190 new images, got $($shots.Count)" }
+if ($shots.Count -ne 209) { throw "Expected 209 new images, got $($shots.Count)" }
 $scenes = @($shots | Where-Object Name -Like 'scene-*')
 if ($scenes.Count -ne 29 -or @($scenes | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 29) {
     throw 'The 29 full-sized scenes must be different.'
@@ -37,6 +38,11 @@ $expected = @{
     '89-panel.png'='630x831'; '90-panel.png'='420x554'; '90-bar.png'='570x66'
     '91-settings.png'='1254x954'; '92-settings.png'='836x636'
     '93-settings.png'='1254x954'; '94-settings.png'='836x636'
+    '99-settings.png'='836x636'; '100-settings.png'='1254x954'; '109-settings.png'='1254x954'
+    '101-bar.png'='570x66'; '102-bar.png'='570x66'
+}
+foreach ($n in 95..108) {
+    $expected["$n-float.png"]=if ($n -in 99,100) {'438x72'} elseif ($n -ge 107) {'618x99'} else {'531x201'}
 }
 foreach ($n in 80..87) { $expected["$n-bar.png"]='570x66' }
 foreach ($series in @(@(80,81,82,83),@(81,84,85),@(81,86))) {
@@ -67,4 +73,32 @@ foreach ($shot in $shots) {
         if ($colors.Count -lt 14) { throw "Unexpectedly flat pixels in $($shot.Name)" }
     } finally { $image.Dispose() }
 }
-Write-Host "$($shots.Count) fresh images, 29 scenes, 8 lyric effects, viewport sizes and transparent corners passed."
+# The music, text, controls and other drawing parameters are identical.
+# Check that changing just one property really changes its intended pixels.
+function Test-XmbRegion([int]$Other, [int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [int]$Minimum) {
+    $first=[System.Drawing.Bitmap]::new((Join-Path $Folder '95-float.png'))
+    $second=[System.Drawing.Bitmap]::new((Join-Path $Folder "$Other-float.png"))
+    try {
+        $changed=0
+        for ($y=0; $y -lt $first.Height; ++$y) {
+            for ($x=0; $x -lt $first.Width; ++$x) {
+                if ($first.GetPixel($x,$y).ToArgb() -eq $second.GetPixel($x,$y).ToArgb()) {continue}
+                if ($x -lt $Left -or $x -gt $Right -or $y -lt $Top -or $y -gt $Bottom) {
+                    throw "Unexpected change in $Other-float at ($x,$y)"
+                }
+                ++$changed
+            }
+        }
+        if ($changed -lt $Minimum) {throw "Only $changed pixels changed in $Other-float"}
+    } finally { $first.Dispose(); $second.Dispose() }
+}
+Test-XmbRegion 96 30 21 101 94 1400    # angle only
+Test-XmbRegion 97 431 30 505 85 150    # palette only
+Test-XmbRegion 98 431 30 505 85 250    # next waveform phase only
+foreach ($n in 103,105,107) {
+    if ((Get-FileHash (Join-Path $Folder "$n-float.png")).Hash -ne
+        (Get-FileHash (Join-Path $Folder "$($n+1)-float.png")).Hash) {
+        throw "Disabled rotation, pause or bottom capsule moved in scene $n"
+    }
+}
+Write-Host "$($shots.Count) fresh images, 29 scenes, 8 lyric effects, viewport sizes, transparent corners and isolated disc/wave changes passed."

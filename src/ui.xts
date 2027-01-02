@@ -171,16 +171,49 @@ export fn level(p: Ui, band: i32): f32 {
   return (0.21 + 0.41 * a * a + 0.38 * v * v) * (1 - 0.019 * n);
 }
 
+export type BandColors = { low: u32; middle: u32; high: u32; };
+export fn traceColor(p: Ui, lane: i32): u32 {
+  if (p.light) { return b.at("waveColor", 3 + lane) as u32; }
+  return b.at("waveColor", lane) as u32;
+}
+
+export fn bandColors(p: Ui, ink: u32, enabled: boolean): BandColors {
+  if (enabled && p.art && b.flag("waveCover")) {
+    return { low: traceColor(p, 0), middle: traceColor(p, 1), high: traceColor(p, 2) };
+  }
+  return { low: ink, middle: ink, high: ink };
+}
+
+// The middle pair is the low band on even mirrored meters. An odd count
+// has a single low bar. Keep the two outside bars exactly the same color.
+export fn bandColor(colors: BandColors, i: i32, count: i32, mirrored: boolean): u32 {
+  if (count < 3 || (colors.low == colors.high && colors.low == colors.middle)) { return colors.low; }
+  let at = i;
+  let span = count - 1;
+  if (mirrored) {
+    at = 2 * i - span;
+    if (at < 0) { at = -at; }
+    const center = span % 2;
+    at = at - center;
+    span = span - center;
+  }
+  const t = (at as f32) / (span as f32);
+  if (t < 0.5) { return mix(colors.low, colors.middle, t * 2); }
+  return mix(colors.middle, colors.high, (t - 0.5) * 2);
+}
+
 export fn spectrum(p: Ui, x: f32, y: f32, w: f32, h: f32, count: i32, a: f32): void {
   const dx = w / (count as f32);
+  const colors = bandColors(p, p.accent, p.id != 4);
+  const mirror = b.flag("mirror");
   for (let i: i32 = 0; i < count; i++) {
     let band = i * 32 / count;
-    if (b.flag("mirror")) {
+    if (mirror) {
       band = std.floor((math.abs(2 * ((i as f32) + 0.5) / (count as f32) - 1) as number) * 32) as i32;
     }
     const amount = level(p, band);
     const bar = max(1.8, amount * h);
-    g.rect(p.c, x + dx * (i as f32), y - bar * 0.5, dx * 0.61, bar, dx * 0.31, 0, p.accent, a);
+    g.rect(p.c, x + dx * (i as f32), y - bar * 0.5, dx * 0.61, bar, dx * 0.31, 0, bandColor(colors, i, count, mirror), a);
   }
 }
 

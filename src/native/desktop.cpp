@@ -54,6 +54,15 @@ vector<PlayerWindow> player_windows() {
     return context.items;
 }
 
+PlayerProcess cloud_process(std::span<const PlayerWindow> windows) {
+    DWORD pid=0;
+    for(auto const& window:windows)if(window.exe==L"cloudmusic.exe") {
+        if(pid && pid!=window.pid)return {};
+        pid=window.pid;
+    }
+    return PlayerProcess::query(pid);
+}
+
 bool player_caption_matches(Track const& track,wstring_view exe,wstring_view title) {
     if(track.title.empty() || track.artist.empty() || track.source.empty())return false;
     if(track.player==L"Spotify") {if(exe!=L"spotify.exe")return false;}

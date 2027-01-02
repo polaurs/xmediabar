@@ -128,21 +128,33 @@ bool choose_device(IMMDeviceEnumerator* mm,wstring const& id) {
 // starts a loopback stream and works with the spectrum disabled.
 class ActivitySink final : public Microsoft::WRL::RuntimeClass<
     Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,IAudioSessionEvents> {
-    std::atomic<Tick> idle{0};
+    std::atomic<Tick> idle{0},idleAwake{0};
+    // A single atomic publication binds the resume tick to the correct
+    // interval. Sixteen low bits easily hold the maximum 15 s interruption.
+    std::atomic<Tick> edge{0};
+    static Tick awake_ms() {
+        ULONGLONG awakeTicks=0;
+        return QueryUnbiasedInterruptTime(&awakeTicks)?awakeTicks/10000:0;
+    }
 public:
     const Tick since=ticks();
     shared_ptr<Wake> wake;
-    std::atomic<Tick> resumed{0},briefResume{0};
+    ActivityPulse latest() const {
+        const auto pair=edge.load();
+        const unsigned gap=unsigned(pair&0xffff);
+        return {since,pair>>16,gap && gap<=450,gap};
+    }
     HRESULT STDMETHODCALLTYPE OnStateChanged(AudioSessionState state) override {
         const Tick now=ticks();
-        if(state==AudioSessionStateInactive)idle=now;
+        if(state==AudioSessionStateInactive) {
+            if(!idle.load()){idleAwake=awake_ms();idle=now;}
+        }
         else {
-            auto start=idle.exchange(0);
-            if(state==AudioSessionStateActive && start && now>=start+15 && now-start<=1600) {
-                // Only two brief interruptions qualify for early phase
-                // recovery. Longer gaps require a second complete period.
-                briefResume=now-start<=450?now:0;
-                resumed=now;
+            const auto start=idle.exchange(0),running=idleAwake.exchange(0),awake=awake_ms();
+            const auto gap=ActivityPulse::interval(start,now,running && awake>=running?awake-running:0);
+            if(state!=AudioSessionStateActive)edge=0;
+            else if(gap) {
+                edge=(now<<16)|gap;
                 // Publish before a following pause can retire the observer.
                 // No waits, locks or audio API calls in the callback.
                 wake->reasons.fetch_or(1);
@@ -152,7 +164,7 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnSessionDisconnected(AudioSessionDisconnectReason) override {
-        idle=0;briefResume=0;resumed=0;return S_OK;
+        idle=0;idleAwake=0;edge=0;return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnDisplayNameChanged(LPCWSTR,LPCGUID) override {return S_OK;}
     HRESULT STDMETHODCALLTYPE OnIconPathChanged(LPCWSTR,LPCGUID) override {return S_OK;}
@@ -188,9 +200,7 @@ public:
         session=item.events;sink=std::move(listener);key=item.session.key;
     }
     ActivityPulse latest() const {
-        if(!sink)return {};
-        auto at=sink->resumed.load();
-        return {sink->since,at,at && sink->briefResume.load()==at};
+        return sink?sink->latest():ActivityPulse{};
     }
 };
 

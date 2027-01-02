@@ -10,6 +10,7 @@ struct DesktopState {
     Tick notified = 0;
     wstring queueSource,queueIdentity;
     int queueDuration=0;
+    PlayerProcess cloudProcess;
 };
 int cloud_queue_duration(Track const& track,std::string_view list,std::string_view fm);
 // Only the selected song's duration is kept between polls. Never use a list

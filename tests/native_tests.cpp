@@ -7,6 +7,7 @@
 #include "spotify.hpp"
 #include "artwork.hpp"
 #include "players.hpp"
+#include "wave_palette.hpp"
 #include <cstdio>
 
 using namespace mb;
@@ -92,6 +93,20 @@ static bool queue_tests() {
     return true;
 }
 static bool clock_tests() {
+    // Two windows from one CloudMusic process are fine. Never use a
+    // different player or an ambiguous second instance for continuity.
+    const auto self=PlayerProcess::query(GetCurrentProcessId());
+    CHECK(self.pid==GetCurrentProcessId() && self.created && self.still_running());
+    PlayerProcess owner{};
+    CHECK(!owner.still_running() && !owner.replaced_by(self) && owner==self);
+    CHECK(!owner.replaced_by({}) && !owner.replaced_by(self) && owner==self);
+    CHECK(owner.replaced_by({self.pid,self.created+1}) && !owner.still_running());
+    CHECK(owner.replaced_by({self.pid+1,self.created+1}));
+    vector<PlayerWindow> owners{{nullptr,self.pid,L"other.exe",L""}};
+    CHECK(!cloud_process(owners).pid);
+    owners.push_back({nullptr,self.pid,L"cloudmusic.exe",L""});
+    owners.push_back(owners.back());CHECK(cloud_process(owners)==self);
+    owners.back().pid++;CHECK(!cloud_process(owners).pid);
     PlaybackClock clock;
     Track track;
     track.source=L"smtc/a";track.title=L"Clock A";track.playing=true;
@@ -412,6 +427,60 @@ static bool clock_tests() {
     CHECK(track.position==100000 && track.time(13100000)==100000 && !track.uncertainStart);
     tick(13056000,{0,0,-1,0},true,1.,nullptr,L"Real change",L"smtc/cloudmusic");
     CHECK(track.anchor==ClockAnchor::TrackChange && !track.uncertainStart && !track.estimatedLoops);
+    // The renderer stopped but the publisher kept a blank "playing"
+    // timeline. Only a complete, recent, same-session interval is usable.
+    CHECK(ActivityPulse::interval(100,115,15)==15 && !ActivityPulse::interval(100,114,14));
+    CHECK(ActivityPulse::interval(300,3500,3188)==3200 && !ActivityPulse::interval(300,3500,2050));
+    CHECK(ActivityPulse::interval(1000,16000,15000)==15000 && !ActivityPulse::interval(1000,16001,15001));
+    CHECK(!ActivityPulse::interval(0,4000,4000) && !ActivityPulse::interval(4000,3999,0));
+    auto local=[&](Tick at,bool playing=true,double rate=1.,int repeat=0,bool known=false) {
+        Track next;next.source=L"smtc/cloudmusic";next.player=L"网易云音乐";
+        next.title=L"Buffer fixture";next.playing=playing;next.rate=rate;next.repeat=repeat;next.repeatKnown=known;
+        clock.apply(next,track,{0,0,-1,0},nullptr,at,0,274045);
+        track=std::move(next);
+    };
+    const ActivityPulse stall{2500,54200,false,4200};
+    auto correct=[&](ActivityPulse gap){return clock.on_activity(track,gap,track.sampled);};
+    clock={};track={};local(1000);local(51000);local(54400);
+    CHECK(track.position==53400 && correct(stall) && track.position==49200 && track.time(55400)==50200);
+    CHECK(track.uncertainStart && track.anchor==ClockAnchor::Joined && track.gapAt==54200 && track.gapMs==4200);
+    CHECK(track.durationSource==DurationSource::NetEaseQueue && !track.estimatedLoops && !(track.caps&Seek));
+    CHECK(!correct(stall) && !correct({2500,54300,false,4200}) && track.position==49200);
+    local(55000);CHECK(!correct(stall) && track.position==49800 && track.gapMs==4200);
+    local(68000);CHECK(correct({2500,67700,false,3100}) && track.position==59700 && track.gapMs==3100);
+    local(283400);CHECK(!track.estimatedLoops && track.position==274045); // initial 1200 ms grace
+    local(283600);CHECK(track.estimatedLoops==1 && track.position==1255);
+    local(340000);CHECK(!correct({2500,339900,true,180})); // first real loop candidate after a gap
+    local(614200);CHECK(correct({2500,613945,true,230}) && track.position==255 && !track.gapMs);
+    clock={};track={};local(1000);local(51000,false);local(54200);local(54400);
+    CHECK(!correct(stall) && track.position==50200); // publisher already excluded the pause
+    clock={};track={};local(1000);local(53000);CHECK(clock.align(track,35000,53000));local(54400);
+    CHECK(!correct(stall) && track.anchor==ClockAnchor::Manual && track.position==36400);
+    clock={};track={};local(1000);CHECK(clock.align(track,23000,15000));local(54400);
+    CHECK(correct(stall) && track.anchor==ClockAnchor::Manual && track.position==58200 && !track.uncertainStart);
+    clock={};track={};local(1000,true,1.5);local(54400,true,1.5);
+    CHECK(correct(stall) && track.position==73800);
+    clock={};track={};local(1000);local(52000,true,1.5);local(54400,true,1.5);
+    CHECK(!correct(stall)); // speed changed mid-gap
+    clock={};track={};local(1000,true,1.,0,true);local(54400,true,1.,0,true);
+    CHECK(correct(stall) && track.position==49200 && !track.infer_loop());
+    clock={};track={};local(1000);local(54400);
+    CHECK(!correct({51000,54200,false,4200}) && !correct({0,54200,false,4200})); // new observer
+    CHECK(!correct({2500,54200,true,4200}) && !correct({2500,54200,false,15500}));
+    CHECK(!correct({2500,54500,false,4200}) && !correct({2500,50100,false,4200}));
+    CHECK(!correct({2500,54200,false,1600}) && track.position==53400);
+    clock={};track={};local(1000);track.title=L"Previous";local(52000);local(54400);
+    CHECK(!correct(stall) && track.anchor==ClockAnchor::TrackChange && track.position==2400);
+    clock={};track={};local(1000);local(45000);
+    Track actual=track;
+    clock.apply(actual,track,{39500,274045,0,4},nullptr,54400);
+    track=actual;CHECK(!correct(stall) && track.position==39500 && track.anchor==ClockAnchor::Player);
+    clock={};track={};local(1000);local(275400);
+    CHECK(!correct({2500,275200,false,3600}) && track.position==274045); // possible replay
+    local(276500);CHECK(!correct({2500,276300,false,3700}) && track.position==1455);
+    clock={};track={};local(1000);local(54400);CHECK(correct(stall));
+    actual=track;clock.apply(actual,track,{48100,274045,0,2},nullptr,55000);
+    CHECK(!actual.gapMs && !actual.gapAt && actual.position==48100 && !actual.localClock);
     // A short render gap can be a skip, output switch or a buffer refill.
     // Only same-session, same-song periods are evidence for a local clock.
     clock={};track={};missing(1000,true,1.,325000);
@@ -862,6 +931,8 @@ static bool storage_tests(fs::path const& dir) {
     CHECK(save_png(dir/L"generated.png",img->pixels.data(),img->width,img->height));
     auto decoded=decode_image(read_file(dir/L"generated.png"),128);
     CHECK(decoded && decoded->width==128 && decoded->height==128 && decoded->pixels.size()==65536);
+    auto colors=wave_palette::extract(*decoded);
+    CHECK(decoded->waveColors.dark==colors.dark && decoded->waveColors.light==colors.light);
     CHECK(!decode_image(read_file(dir/L"Test - Sample.lrc")));
     auto photos=dir/L"photos";
     CHECK(!focus_picture({},{}).image && !focus_picture(photos,dir/L"Test - Sample.lrc").error.empty());
@@ -916,10 +987,62 @@ static bool art_tests(fs::path const& dir){
     art.submit({});CHECK(!art.read());art.close();
     return true;
 }
+static bool palette_tests() {
+    const WavePalette fallback{};
+    auto same=[](WavePalette const& x,WavePalette const& y) {
+        return x.dark==y.dark && x.light==y.light;
+    };
+    Picture img;
+    auto fill=[&](unsigned w,unsigned h,uint32_t color) {
+        img.width=w;img.height=h;img.pixels.resize(4*w*h);
+        for(size_t i=0;i<img.pixels.size();++i)img.pixels[i]=uint8_t(color>>((i%4)*8));
+    };
+    auto extract=[&]{return wave_palette::extract(img);};
+    CHECK(same(extract(),fallback));
+    img.width=img.height=1000;
+    CHECK(same(extract(),fallback)); // incomplete buffer
+    for(uint32_t blank:{0xff000000u,0xffffffffu,0xff858585u,0x402d031fu,0x00000000u}){
+        fill(96,32,blank);CHECK(same(extract(),fallback));
+    }
+    fill(32,32,0xff8f8f8f);img.pixels[2]=255;
+    CHECK(same(extract(),fallback));
+    fill(1,1,0xffff0000);
+    auto red=extract();
+    CHECK(!same(red,fallback) && (red.dark[0]>>16)>(red.dark[0]&255));
+    fill(1,701,0x80800000);CHECK(same(red,extract())); // PBGRA, not straight alpha
+    fill(701,1,0xff0000ff);CHECK((extract().dark[0]>>16)<(extract().dark[0]&255));
+    fill(96,32,0xff0000ff);
+    for(size_t y=0;y<32;++y)for(size_t x=0;x<64;++x) {
+        auto p=img.pixels.data()+4*(y*96+x);
+        p[0]=0;p[x<32?2:1]=255;
+    }
+    auto primary=extract();
+    CHECK(same(primary,extract()));
+    auto lab=[](uint32_t rgb) {
+        const uint8_t input[]={uint8_t(rgb),uint8_t(rgb>>8),uint8_t(rgb>>16),255};
+        return wave_palette::pixel(input);
+    };
+    for(int i=-2;i<3;++i) {
+        const auto palette=i<0?(i==-2?red:primary):sample_picture(i)->waveColors;
+        CHECK(!same(fallback,palette));
+        if(i>=0)CHECK(same(palette,wave_palette::extract(*sample_picture(i))));
+        for(int lane=0;lane<3;++lane) {
+            auto dark=lab(palette.dark[lane]),light=lab(palette.light[lane]);
+            CHECK(dark.l>0.72f && light.l<0.57f && dark.l-light.l>0.28f);
+            CHECK(dark.a*light.a+dark.b*light.b>0.0025f);
+            const auto other=(lane+1)%3;
+            CHECK(wave_palette::distance2(dark,lab(palette.dark[other]))>0.007f);
+            CHECK(wave_palette::distance2(light,lab(palette.light[other]))>0.007f);
+        }
+    }
+    return true;
+}
 static bool settings_tests(fs::path const& dir){
     Preferences first;
     first.root=dir / L"prefs";
     CHECK(first.get(L"edgeGlow")==1 && first.get(L"waveStyle")==0 && first.get(L"fitFloat")==1);
+    CHECK(first.get(L"waveCover") && first.get(L"islandSpin") && first.get(L"spinSeconds")==18);
+    first.set(L"waveCover",0);first.set(L"islandSpin",0);first.set(L"spinSeconds",27);
     first.set(L"barFinish",2);first.set(L"waveStyle",2);first.set(L"edgeStyle",2);
     first.set(L"edgePower",48);first.set(L"waveHeight",123);first.set(L"fitFloat",0);
     first.set(L"autoLimit",432);first.set(L"smoothWidth",0);
@@ -956,6 +1079,7 @@ static bool settings_tests(fs::path const& dir){
     CHECK(first.get(L"wheel")==1 && first.get(L"width")==720 && first.get(L"scene")==28);
     CHECK(first.save());
     Preferences second;second.root=first.root;second.load();
+    CHECK(!second.get(L"waveCover") && !second.get(L"islandSpin") && second.get(L"spin") && second.get(L"spinSeconds")==27);
     CHECK(second.get(L"barFinish")==2 && second.get(L"waveStyle")==2 && second.get(L"edgeStyle")==2);
     CHECK(second.get(L"edgePower")==48 && second.get(L"waveHeight")==123 && second.get(L"fitFloat")==0);
     CHECK(second.get(L"autoLimit")==432 && !second.get(L"smoothWidth") && second.get(L"lastWidth")==720);
@@ -974,6 +1098,12 @@ static bool settings_tests(fs::path const& dir){
     CHECK(second.song(custom.identity()).has_offset() && !second.song(custom.identity()).offset);
     second.calibrate_player(player_key(alias),0);CHECK(second.playerOffsets.size()==1 && !second.player_offset(player_key(smtc)));
     second.remember(custom,{});second.remember(t,{}); CHECK(second.tracks.empty());
+    CHECK(write_atomic(first.root/L"settings.json",R"({"options":{"spin":0}})"));
+    Preferences oldSpin;oldSpin.root=first.root;oldSpin.load();
+    CHECK(!oldSpin.get(L"islandSpin") && oldSpin.get(L"waveCover"));
+    oldSpin.set(L"islandSpin",1);CHECK(oldSpin.save());
+    Preferences overrideSpin;overrideSpin.root=first.root;overrideSpin.load();
+    CHECK(overrideSpin.get(L"islandSpin") && !overrideSpin.get(L"spin"));
     CHECK(write_atomic(first.root/L"settings.json",R"({"folder":"C:\\Legacy"})"));
     Preferences legacy;legacy.root=first.root;legacy.load();
     CHECK(!legacy.get(L"telemetry") && !legacy.options().diagnostics);
@@ -1008,6 +1138,19 @@ static bool settings_tests(fs::path const& dir){
     auto bars=analyze(data,48000);
     auto pos=std::max_element(bars.begin(),bars.end())-bars.begin();
     CHECK(pos>=15 && pos<19 && bars[pos]>0.95 && bars[0]<0.01);
+    // FFT through the same 48 kHz, 2048-sample path as the live tap.
+    // Low, mid and high input peaks may not light up a neighboring lane.
+    for(int lane=0;lane<3;++lane) {
+        const int bins[]={5,40,300};
+        for(size_t i=0;i<data.size();++i)data[i]=float(std::sin(double(i)*6.283185307179586*bins[lane]/2048));
+        const auto levels=analyze(data,48000);
+        float peaks[3]={};
+        for(size_t i=0;i<levels.size();++i) {
+            auto& peak=peaks[i<10?0:i<22?1:2];
+            peak=max(peak,levels[i]);
+        }
+        for(int i=0;i<3;++i)CHECK(i==lane?peaks[i]>0.95f:peaks[i]<0.01f);
+    }
     return true;
 }
 static bool spotify_tests(fs::path const& dir) {
@@ -1128,7 +1271,7 @@ static bool placement_tests() {
 }
 int main() {
     Apartment apt;
-    if(!queue_tests())return 1;
+    if(!queue_tests() || !palette_tests())return 1;
     auto dir=exe_path().parent_path()/L"fixtures";
     if(!transport_tests() || !cue_tests() || !storage_tests(dir) || !art_tests(dir) || !settings_tests(dir) || !placement_tests() || !spotify_tests(dir))return 1;
     std::printf("native: %d assertions passed\n",assertions);

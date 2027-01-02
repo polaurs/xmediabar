@@ -65,6 +65,7 @@ fn mode(p: u.Ui): void {
     u.chip(p, "resetPosition", 0, "恢复窗口位置", 635, 519, 167, 36, false);
     return;
   }
+  let shift: f32 = 0;
   switch (id) {
     case 1: {
       s.label(p, "距工作区顶部", 257);
@@ -72,6 +73,10 @@ fn mode(p: u.Ui): void {
       s.toggleAt(p, "fitFloat", "逐句自适应", 232, 298, 172);
       s.slider(p, "islandWidth", 298);
       s.pair(p, "islandOnSong", "切歌时展开", "islandAlways", "始终展开", 339);
+      s.toggleAt(p, "islandSpin", "旋转封面", 232, 380, 172);
+      u.label(p, "每圈", 420, 364, 64, 32, 12, 1, p.ink, 0.72);
+      s.slider(p, "spinSeconds", 380);
+      shift = 38;
     }
     case 2: {
       s.label(p, "中心距屏幕底部", 257);
@@ -96,21 +101,24 @@ fn mode(p: u.Ui): void {
       s.detail(p, "可拖动到任意位置。单击打开面板，中键播放或暂停。", 339);
     }
   }
-  s.rule(p, 368);
-  s.label(p, "悬浮显示器", 397);
-  u.chip(p, "floatScreen", 0, b.text("screen", b.get("floatScreen")), 509, 381, 293, 32, false);
-  s.label(p, "背景不透明度", 440);
-  s.slider(p, "floatOpacity", 440);
-  s.pair(p, "floatTop", "始终置顶", "floatHideBar", "隐藏任务栏副本", 482);
-  s.pair(p, "floatLock", "锁定位置", "floatAvoid", "鼠标靠近时避让", 524);
+  s.rule(p, 368 + shift);
+  s.label(p, "悬浮显示器", 397 + shift);
+  u.chip(p, "floatScreen", 0, b.text("screen", b.get("floatScreen")), 509, 381 + shift, 293, 32, false);
+  s.label(p, "背景不透明度", 440 + shift);
+  s.slider(p, "floatOpacity", 440 + shift);
+  s.pair(p, "floatTop", "始终置顶", "floatHideBar", "隐藏任务栏副本", 482 + shift);
+  s.pair(p, "floatLock", "锁定位置", "floatAvoid", "鼠标靠近时避让", 524 + shift);
+  const hint = 569 + shift;
   if (b.flag("floatAvoid")) {
-    s.detail(p, "此时鼠标会穿过悬浮胶囊。可在托盘菜单恢复操作。", 569);
-    u.chip(p, "restoreInput", 0, "恢复操作", 680, 553, 122, 32, true);
+    s.detail(p, "此时鼠标会穿过悬浮胶囊。可在托盘菜单恢复操作。", hint);
+    u.chip(p, "restoreInput", 0, "恢复操作", 680, hint - 16, 122, 32, true);
+  } else if (id == 1 && b.flag("islandSpin") && (!b.flag("motion") || !b.flag("barCover"))) {
+    s.detail(p, "旋转需要在「胶囊与卡片 → 外观」打开专辑封面和动态效果。", hint);
   } else if (id < 4 && b.flag("fitFloat")) {
-    s.detail(p, "宽度随歌词变化。拖动宽度滑块可改为固定宽度。", 569);
-    u.chip(p, "studio", 7, "调整上限", 680, 553, 122, 32, false);
-  } else if (id == 1) { s.detail(p, "指针移入时展开，离开时收起。拖动可切换为自由悬浮。", 569); }
-  else { s.detail(p, "滚轮调音量，按住 Shift 滚动切歌。右键可快速切换模式。", 569); }
+    s.detail(p, "宽度随歌词变化。拖动宽度滑块可改为固定宽度。", hint);
+    u.chip(p, "studio", 7, "调整上限", 680, hint - 16, 122, 32, false);
+  } else if (id == 1) { s.detail(p, "指针移入时展开，离开时收起。拖动可切换为自由悬浮。", hint); }
+  else { s.detail(p, "滚轮调音量，按住 Shift 滚动切歌。右键可快速切换模式。", hint); }
 }
 
 fn hints(p: u.Ui): void {

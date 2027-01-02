@@ -9,6 +9,7 @@ struct PlayerWindow {
 };
 wstring process_name(DWORD pid);
 vector<PlayerWindow> player_windows();
+PlayerProcess cloud_process(std::span<const PlayerWindow> windows);
 bool player_caption_matches(Track const& track,wstring_view exe,wstring_view title);
 bool reveal_player(Track const& track);
 bool control_window(PlayerWindow const& window, Track const& from, Request const& request);

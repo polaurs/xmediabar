@@ -3,6 +3,19 @@
 #include <cstdio>
 
 namespace mb {
+PlayerProcess PlayerProcess::query(DWORD id) {
+    if(!id)return {};
+    auto handle=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,id);
+    if(!handle)return {};
+    FILETIME started{},ended{},kernel{},user{};
+    DWORD status=0;
+    const bool ok=GetProcessTimes(handle,&started,&ended,&kernel,&user) &&
+        GetExitCodeProcess(handle,&status) && status==STILL_ACTIVE;
+    CloseHandle(handle);
+    if(!ok)return {};
+    return {id,(uint64_t(started.dwHighDateTime)<<32)|started.dwLowDateTime};
+}
+
 wstring wide(std::string_view bytes, unsigned page) {
     if (bytes.empty() || bytes.size() > INT_MAX) return {};
     DWORD flags = page == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
@@ -338,6 +351,7 @@ bool PlaybackClock::align(Track& track,int position,Tick now,std::optional<int> 
     track.position=position;track.sampled=now;endOverrun=0;
     track.anchor=ClockAnchor::Manual;track.anchoredAt=now;track.uncertainStart=false;
     track.cycleMs=candidateMs=0;previousPulse={};cycleStart=0;
+    track.gapAt=track.gapMs=0;continuousSince=now;
     return true;
 }
 
@@ -345,10 +359,29 @@ bool PlaybackClock::on_activity(Track& t,ActivityPulse pulse,Tick now,int lastCu
     // Buffering, device moves and skips can all briefly idle a render session.
     // Only a second gap on that very same session at the song's period can
     // correct phase. Never infer a duration from one gap or a lyric timestamp.
-    if(!t.observe_cycles() || !resumable(t) ||
+    if(!t.observe_audio() || !resumable(t) ||
        !pulse.session || pulse.resumed<pulse.session || pulse.resumed<=boundAt ||
        pulse.resumed<=t.anchoredAt || pulse.resumed>now || now-pulse.resumed>3500 ||
-       pulse.resumed<=previousPulse.resumed)return false;
+       pulse.resumed<=previousPulse.resumed || pulse.resumed<=t.gapAt)return false;
+    if(pulse.gapMs>ActivityPulse::cycleLimit) {
+        // Longer interruptions are never loop boundaries. Only remove time
+        // the local clock actually counted while SMTC kept saying Playing.
+        // A new observer, a pause, real progress or a manual re-anchor wins.
+        if(pulse.brief || pulse.gapMs>ActivityPulse::gapLimit || pulse.resumed<pulse.gapMs ||
+           !continuousSince || t.sampled!=now || seekTarget>=0)return false;
+        const Tick start=pulse.resumed-pulse.gapMs;
+        if(start<=max({continuousSince,t.anchoredAt,t.gapAt,pulse.session,previousPulse.resumed}))return false;
+        previousPulse={};candidateMs=0;cycleStart=0;
+        const int missed=int(std::round(pulse.gapMs*t.rate));
+        // Near either end, a stop/start can be a replay. Do not undo a
+        // completed lap, estimate a new length, or assert a known origin.
+        if(t.position<missed+int((now-pulse.resumed)*t.rate)+1500 ||
+           (t.duration && t.position>=t.duration-1200))return false;
+        t.position-=missed;
+        t.gapAt=pulse.resumed;t.gapMs=pulse.gapMs;
+        return true;
+    }
+    if(!t.observe_cycles())return false;
     auto before=std::exchange(previousPulse,pulse);
     if(before.session!=pulse.session) {
         candidateMs=0;
@@ -399,6 +432,7 @@ bool PlaybackClock::on_activity(Track& t,ActivityPulse pulse,Tick now,int lastCu
     if(!t.duration){t.duration=length;t.durationSource=DurationSource::ObservedCycle;}
     t.position=position;t.sampled=now;endOverrun=0;
     t.anchor=ClockAnchor::AudioCycle;t.anchoredAt=pulse.resumed;t.uncertainStart=false;
+    t.gapAt=t.gapMs=0;
     t.cycleMs=span;
     return true;
 }
@@ -531,6 +565,13 @@ void PlaybackClock::apply(Track& next, Track const& last, TimelineSample sample,
         next.uncertainStart=origin==ClockAnchor::Joined;
         next.cycleMs=0;
     }
+    const bool estimating=next.observe_audio() && blank && !sample.duration;
+    if(!estimating)continuousSince=0;
+    else if(!continuousSince || !same || !last.observe_audio() || measured || next.rate!=last.rate ||
+            next.repeat!=last.repeat || next.repeatKnown!=last.repeatKnown || sample.republished)
+        continuousSince=now;
+    next.gapAt=same && !measured && next.localClock?last.gapAt:0;
+    next.gapMs=next.gapAt?last.gapMs:0;
     if(measured || !next.playing || !last.playing || !next.localClock ||
        next.rate!=last.rate || next.duration!=last.duration || next.repeat!=last.repeat ||
        next.repeatKnown!=last.repeatKnown){previousPulse={};candidateMs=0;cycleStart=0;}

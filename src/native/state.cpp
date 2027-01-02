@@ -225,14 +225,15 @@ void App::update_media() {
         int spectrum=prefs.get(L"spectrum");
         bool listen=!sleeping && playing() && spectrum && (!track.app.empty() || spectrum==2) &&
             (views[Bar].visible || views[Float].visible || views[Card].visible || views[Focus].visible || views[Panel].visible || views[Game].visible || mixer);
-        const bool clock=!sleeping && !spwMatch && prefs.get(L"desktop") && track.observe_cycles();
+        const bool clock=!sleeping && !spwMatch && prefs.get(L"desktop") && track.observe_audio();
         if(!quiet)audio.watch(track.app,listen?spectrum:0,mixer,clock);
         if(!quiet && (now>=lastAudioRead+(listen?28:mixer?140:400) || mix.target!=track.app)) {
             lastAudioRead=now;
             bool pressed=views[Settings].holding && views[Settings].pressed.action==L"mixSet";
-            auto previous=mix.pulse.resumed;
+            auto previous=mix.pulse;
             if(!pressed)mix=audio.read();
-            if(clock && current_audio() && mix.pulse.resumed && mix.pulse.resumed!=previous) {
+            if(clock && current_audio() && mix.pulse.resumed && mix.pulse.resumed!=previous.resumed &&
+               (mix.pulse.gapMs<=ActivityPulse::cycleLimit || previous.session==mix.pulse.session)) {
                 auto doc=document();
                 media.activity(track,mix.pulse,doc?doc->cycle_cue():0);
             }

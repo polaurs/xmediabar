@@ -66,11 +66,17 @@ struct Apartment {
     Apartment(Apartment const&) = delete;
 };
 
+struct WavePalette {
+    // Low, mid, high. Also used when there is no chromatic cover to sample.
+    std::array<uint32_t,3> dark{0xb98bff,0xff879a,0x4bebff};
+    std::array<uint32_t,3> light{0x6931c1,0xc92858,0x006b92};
+};
 struct Picture {
     uint32_t width = 0, height = 0;
     uint32_t tone = 0x75d6bc;
     size_t serial = 0;
     vector<uint8_t> pixels;
+    WavePalette waveColors;
 };
 shared_ptr<const Picture> decode_image(std::span<const uint8_t> data, int maxSide = 640);
 struct PhotoResult {
@@ -112,6 +118,17 @@ enum class ClockAnchor { None, Joined, TrackChange, Player, Desktop, Replay, Man
 struct ActivityPulse {
     Tick session=0, resumed=0;
     bool brief=false;
+    unsigned gapMs=0;
+    static constexpr unsigned cycleLimit=1600, gapLimit=15000;
+    // Elapsed wall time includes system sleep. Long pauses are only
+    // usable when the awake clock independently agrees with that interval.
+    static unsigned interval(Tick start,Tick end,Tick awake) {
+        if(!start || end<=start)return 0;
+        const auto span=end-start;
+        if(span<15 || span>gapLimit)return 0;
+        if(span>cycleLimit && (awake>span?awake-span:span-awake)>125)return 0;
+        return unsigned(span);
+    }
 };
 struct Track {
     wstring source, app, player, title, artist, album;
@@ -130,11 +147,15 @@ struct Track {
     bool uncertainStart=false;
     Tick anchoredAt=0;
     int cycleMs=0;
+    Tick gapAt=0;
+    unsigned gapMs=0;
     bool can_align() const { return localClock && !(caps&Seek) && !title.empty(); }
-    bool observe_cycles() const {
+    bool observe_audio() const {
         return can_align() && playing && player==L"网易云音乐" && source.starts_with(L"smtc/") &&
-            (repeat==1 || (!repeatKnown && !repeat && !(caps&Repeat))) &&
             (!duration || duration>=30000) && durationSource!=DurationSource::SeekLimit;
+    }
+    bool observe_cycles() const {
+        return observe_audio() && (repeat==1 || (!repeatKnown && !repeat && !(caps&Repeat)));
     }
     bool infer_loop() const {
         return localClock && !repeatKnown && !repeat && !(caps&Repeat) &&
@@ -168,6 +189,21 @@ struct TimelineSample {
     int64_t age=-1, stamp=0;
     int seekLimit=0;
     bool republished=false;
+};
+// A player can restart with the same SMTC app ID, title and artist. Reuse
+// the Windows creation time already used for the short-lived restart ticket.
+struct PlayerProcess {
+    DWORD pid=0;
+    uint64_t created=0;
+    bool operator==(PlayerProcess const&) const=default;
+    static PlayerProcess query(DWORD pid);
+    bool replaced_by(PlayerProcess observed) {
+        if(!observed.pid || !observed.created)return false;
+        const bool replaced=pid && created && *this!=observed;
+        *this=observed;
+        return replaced;
+    }
+    bool still_running() const {return pid && created && *this==query(pid);}
 };
 // Only the timing state needed to continue one blank CloudMusic timeline.
 // No song text, artwork, player permissions, lyric offsets or diagnostic IDs.
@@ -241,7 +277,7 @@ struct PlaybackClock {
     bool emptyRange=false;
     ActivityPulse previousPulse;
     int candidateMs=0;
-    Tick cycleStart=0;
+    Tick cycleStart=0, continuousSince=0;
     unsigned gaps=0;
     void apply(Track& next, Track const& last, TimelineSample sample, Track const* desktop, Tick now,
                int metadataMs=0,int queueMs=0);

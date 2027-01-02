@@ -31,6 +31,7 @@ const std::map<wstring,Item,std::less<>> defaults={
     {L"barGlass",{1,0,1}},{L"coverOpensPlayer",{0,0,1}},{L"barZones",{0,0,1}},
     {L"barFinish",{1,1,3}},{L"edgeGlow",{1,0,1}},{L"edgeStyle",{1,0,2}},{L"edgePower",{62,10,100}},
     {L"waveStyle",{0,0,2}},{L"waveHeight",{100,55,135}},{L"fitFloat",{1,0,1}},
+    {L"waveCover",{1,0,1}},
     {L"autoLimit",{500,240,720}},{L"smoothWidth",{1,0,1}},
     {L"lastWidth",{336,48,720}},
     {L"barTap",{0,0,6}},{L"barTapArt",{0,0,6}},{L"barTapText",{0,0,6}},
@@ -45,6 +46,7 @@ const std::map<wstring,Item,std::less<>> defaults={
     {L"deckScreen",{0,0,31}},{L"deckLyrics",{1,0,1}},{L"deckPass",{0,0,1}},
     {L"orbX",{-131072,-131072,131072}},{L"orbY",{-131072,-131072,131072}},
     {L"islandOnSong",{1,0,1}},{L"islandAlways",{0,0,1}},{L"islandWidth",{220,164,340}},
+    {L"islandSpin",{1,0,1}},
     {L"floatX",{-131072,-131072,131072}},{L"floatY",{-131072,-131072,131072}},{L"floatWidth",{380,128,820}},
     {L"floatOpacity",{94,15,100}},{L"floatAvoid",{0,0,1}},{L"floatScreen",{0,0,31}},
     {L"peekBar",{0,0,1}},{L"peekTray",{0,0,1}},{L"peekDelay",{450,150,1200}},
@@ -212,7 +214,9 @@ void Preferences::load() {
         Json json=parse_json({reinterpret_cast<const char*>(content.data()),content.size()});
         if(!json)return;
         if(auto options=object(json,L"options")) for(auto const& [key,item]:defaults) {
-            double v=number(options,key.c_str(),item.initial);
+            // An existing user's rotation choice seeds the new island switch once.
+            const double fallback=key==L"islandSpin"?number(options,L"spin",item.initial):item.initial;
+            double v=number(options,key.c_str(),fallback);
             if(key==L"telemetry" || key==L"updateAuto") {
                 auto consent=options.GetNamedValue(key,nullptr);
                 v=consent && consent.ValueType()==js::JsonValueType::Number && consent.GetNumber()==1?1:0;

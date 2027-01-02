@@ -313,12 +313,32 @@ void App::exercise_step() {
         case 136:require(floating.visible && views[Bar].visible,"two independent capsules");
             click(Settings,L"floatScreen");click(Settings,L"mode",1);leave(Float);tickIsland();break;
         case 137:require(floating.rect.top==12 && islandOpen<1,"island transition starts at fixed top");
+            require(get(L"islandSpin") && get(L"spinSeconds")==18,"initial island disc settings");
+            click(Settings,L"islandSpin",-10000);click(Settings,L"range",8,0.f);
             tickIsland();island_tick();tickIsland();break;
-        case 138:tickIsland();break;
+        case 138:
+            require(!get(L"islandSpin") && get(L"spinSeconds")==3,"island rotation toggle and speed");
+            click(Settings,L"islandSpin",-10000);tickIsland();break;
         case 139:require(islandOpen==1 && width(floating.rect)==354 && height(floating.rect)==134,"expanded island");
             click(Float,L"toggle");break;
-        case 140:require(track.playing,"island playback");click(Float,L"toggle");leave(Float);islandHover=0;islandUntil=0;tickIsland();break;
-        case 141:require(!track.playing && islandOpen>0 && islandOpen<1 && floating.rect.top==12,"smooth paused collapse");tickIsland();break;
+        case 140:{
+            require(track.playing && get(L"islandSpin"),"island playback");
+            const auto oldSpin=prefs.get(L"spin");
+            prefs.set(L"spin",0);spin=0;islandAngle=0;advance_rotation(0.75f);
+            require(!spin && std::abs(islandAngle-1.5707963f)<0.0001f,"independent island quarter turn");
+            const float saved=islandAngle;
+            prefs.set(L"motion",0);advance_rotation(0.5f);prefs.set(L"motion",1);
+            require(islandAngle==saved,"motion off freezes cover");
+            prefs.set(L"islandSpin",0);prefs.set(L"spin",1);advance_rotation(0.5f);
+            require(islandAngle==saved && spin>0,"separate cover switches");
+            prefs.set(L"islandSpin",1);prefs.set(L"spin",oldSpin);prefs.set(L"spinSeconds",18);
+            click(Float,L"toggle");leave(Float);islandHover=0;islandUntil=0;tickIsland();break;
+        }
+        case 141:{
+            require(!track.playing && islandOpen>0 && islandOpen<1 && floating.rect.top==12,"smooth paused collapse");
+            const float saved=islandAngle;advance_rotation(1.5f);
+            require(saved==islandAngle,"pause freezes the current angle");tickIsland();break;
+        }
         case 142:tickIsland();break;
         case 143:require(!islandOpen && width(floating.rect)==220 && height(floating.rect)==48,"paused small island");
             SendMessageW(floating.window,WM_MOUSEMOVE,0,MAKELPARAM(54,21));tickIsland();break;
@@ -663,12 +683,17 @@ void App::exercise_step() {
             click(Settings,L"inspectPart",2);break;
         case 305:
             require(subPage==8,"frequency preview deep-link");
+            require(get(L"waveCover") && get(L"waveColor",0)==int(artwork()->waveColors.dark[0]),"cover band colors");
+            click(Settings,L"waveCover",-10000);
             click(Settings,L"edgeStyle",2);click(Settings,L"waveStyle",2);click(Settings,L"mirror",-10000);break;
         case 306:
             require(get(L"edgeStyle")==2 && get(L"waveStyle")==2 && get(L"mirror"),"continuous mirrored waveform");
+            require(!get(L"waveCover") && get(L"waveColor",0)==int(WavePalette{}.dark[0]),"fixed colors");
+            click(Settings,L"waveCover",-10000);
             click(Settings,L"range",22,0.5f);click(Settings,L"range",23,0.5f);break;
         case 307:
             require(get(L"edgePower")==55 && get(L"waveHeight")==95,"light and amplitude slider routing");
+            require(get(L"waveCover") && get(L"waveColor",5)==int(artwork()->waveColors.light[2]),"light high band color");
             click(Settings,L"waveStyle",0);rightClick(Bar);break;
         case 308:
             require(quick.visible && menuOpen && quick.rect.bottom<=screens[0].work.bottom && !get(L"waveStyle"),"open quick panel above taskbar");

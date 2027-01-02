@@ -25,13 +25,13 @@ struct Handle {
     Handle(Handle const&)=delete;
 };
 struct Signals {
-    Handle started,volume,muted,restored,cycle,finish;
+    Handle started,volume,muted,restored,cycle,stall,finish;
     explicit Signals(wstring const& unique) {
         auto make=[&](PCWSTR suffix){return CreateEventW(nullptr,TRUE,FALSE,(L"Local\\XMediaBarAudio."+unique+suffix).c_str());};
         started.h=make(L"Started");volume.h=make(L"Volume");muted.h=make(L"Muted");
-        restored.h=make(L"Restored");cycle.h=make(L"Cycle");finish.h=make(L"Finish");
+        restored.h=make(L"Restored");cycle.h=make(L"Cycle");stall.h=make(L"Stall");finish.h=make(L"Finish");
     }
-    explicit operator bool() const {return started.h && volume.h && muted.h && restored.h && cycle.h && finish.h;}
+    explicit operator bool() const {return started.h && volume.h && muted.h && restored.h && cycle.h && stall.h && finish.h;}
 };
 #define REQUIRE(x) do {auto code=(x);if(FAILED(code)){std::fprintf(stderr,"Silent renderer at line %d: %08x\n",__LINE__,unsigned(code));return 3;}}while(0)
 int publish(PCWSTR name) {
@@ -69,6 +69,9 @@ int publish(PCWSTR name) {
         if(WaitForSingleObject(signals.cycle.h,0)==WAIT_OBJECT_0) {
             ResetEvent(signals.cycle.h);REQUIRE(client->Stop());Sleep(180);REQUIRE(client->Start());
         }
+        if(WaitForSingleObject(signals.stall.h,0)==WAIT_OBJECT_0) {
+            ResetEvent(signals.stall.h);REQUIRE(client->Stop());Sleep(3200);REQUIRE(client->Start());
+        }
     }
     REQUIRE(client->Stop());
     return 0;
@@ -95,6 +98,24 @@ int verify(Signals& signals) {
     if(!until([&](auto const& s){return !s.capturing && !s.packets && s.pulse.session==initial.pulse.session &&
         s.pulse.resumed>initial.pulse.session && s.pulse.brief;}))return 21;
     std::puts("Own silent session: inactive/active notification received without a capture stream.");
+    auto shortEdge=service.read().pulse;
+    SetEvent(signals.stall.h);
+    if(!until([&](auto const& s){return !s.capturing && !s.packets && s.pulse.session==shortEdge.session &&
+        s.pulse.resumed>shortEdge.resumed && !s.pulse.brief;},5200))return 22;
+    const auto stall=service.read().pulse;
+    if(stall.gapMs<2900 || stall.gapMs>3500)return 23;
+    PlaybackClock clock;
+    Track track;
+    auto blank=[&](Tick at) {
+        Track next;next.source=L"smtc/cloudmusic";next.player=L"网易云音乐";next.title=L"Silent fixture";next.playing=true;
+        clock.apply(next,track,{0,0,-1,0},nullptr,at,0,274045);
+        track=std::move(next);
+    };
+    blank(stall.resumed-45000);blank(stall.resumed-1500);blank(stall.resumed+100);
+    const int before=track.position;
+    if(!clock.on_activity(track,stall,stall.resumed+100) || before-track.position!=int(stall.gapMs) ||
+       clock.on_activity(track,stall,stall.resumed+100))return 24;
+    std::printf("Inactive 3200 ms: observed %u ms, local clock %d -> %d, no capture.\n",stall.gapMs,before,track.position);
     service.queue({AudioCommand::Set,L"expired-test-key",1});
     if(!until([](auto const& s){return s.notified && s.selected==0 && s.sessions[0].volume==50;}))return 13;
     service.queue({AudioCommand::Adjust,key,-13});
@@ -127,10 +148,13 @@ int wmain(int argc,wchar_t** argv) {
     STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
     if(!CreateProcessW(self.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi))return 4;
     Handle process(pi.hProcess),threadHandle(pi.hThread);childPid=pi.dwProcessId;
+    const auto owner=PlayerProcess::query(childPid);
     int code=verify(signals);
     SetEvent(signals.finish.h);
     DWORD child=99;
     if(WaitForSingleObject(process.h,3000)==WAIT_OBJECT_0)GetExitCodeProcess(process.h,&child);
+    if(!code && (!owner.created || owner.still_running()))return 25;
+    if(!code)std::puts("Exited test renderer rejected for same-song reconnect.");
     std::printf("Audio fixture: result=%d child=%lu\n",code,child);
     return code?code:child?21:0;
 }

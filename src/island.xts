@@ -26,7 +26,15 @@ fn click(p: u.Ui, key: string, left: f32, top: f32, w: f32, h: f32): void {
 }
 
 fn cover(p: u.Ui, x: f32, y: f32, size: f32, r: f32): void {
-  u.art(p, x, y, size, r, 0);
+  if (b.get("mode") == 1 && b.flag("islandSpin") && p.art) {
+    const radius = size / 2;
+    const cx = x + radius;
+    const cy = y + radius;
+    u.art(p, x, y, size, radius, b.real("islandAngle", 0));
+    g.oval(p.c, cx, cy, radius - 1.8, radius - 1.8, 0.7, p.ink, 0.21);
+    g.oval(p.c, cx, cy, size * 0.076, size * 0.076, 0, p.base, 0.93);
+    g.oval(p.c, cx, cy, size * 0.078, size * 0.078, 0.7, p.ink, 0.62);
+  } else { u.art(p, x, y, size, r, 0); }
   if (b.flag("coverOpensPlayer")) { b.hit(p.id, x, y, size, size, "openPlayer", 0); }
   else { click(p, "barTapArt", x, y, size, size); }
 }
@@ -84,6 +92,12 @@ fn playing(p: u.Ui, x: f32, y: f32, size: f32): void {
   u.glyph(p, control.playIcon(), x + dx, y, size * 0.46, p.base, 1);
 }
 
+// Leave room for the three traces without compressing the lyric in auto mode.
+fn meterWidth(t: f32): f32 {
+  if (b.get("waveStyle") == 2) { return 34 + 8 * t; }
+  return 24 + 12 * t;
+}
+
 // Always measure the collapsed island. Using the animated size produces a
 // feedback loop during hover, most visibly on a second display at high DPI.
 export fn preferred(p: u.Ui, lower: boolean): f32 {
@@ -103,7 +117,7 @@ export fn preferred(p: u.Ui, lower: boolean): f32 {
   if (!lower) {
     let inset: f32 = 21;
     if (cover) { inset = 49; }
-    if (bands) { return u.max(164, inset + span + 63); }
+    if (bands) { return u.max(164, inset + span + 39 + meterWidth(0)); }
     return u.max(164, inset + span + 57);
   }
   if (b.flag("twoLines")) {
@@ -161,7 +175,7 @@ fn island(p: u.Ui, t: f32): void {
   }
   let last = p.w - 21;
   if (b.flag("capturing") && b.flag("barSpectrum")) {
-    const width = 24 + 12 * t;
+    const width = meterWidth(t);
     last = last - width;
     click(p, "barTapBands", last - 3, y - 15, width + 8, 30);
     fx.meter(p, last, y, width, 18 + 9 * t, b.get("waveStyle"), 0.97, false);

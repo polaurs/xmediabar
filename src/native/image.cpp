@@ -1,4 +1,5 @@
 #include "common.hpp"
+#include "wave_palette.hpp"
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -54,6 +55,7 @@ shared_ptr<const Picture> decode_image(std::span<const uint8_t> data, int maxSid
     p->pixels.resize(size_t(w)*h*4);
     if (FAILED(converter->CopyPixels(nullptr,w*4,UINT(p->pixels.size()),p->pixels.data()))) return {};
     p->tone=accent(*p);
+    p->waveColors=wave_palette::extract(*p);
     return p;
 }
 
@@ -139,6 +141,7 @@ shared_ptr<const Picture> sample_picture(int index) {
         pixel[3]=255;
     }
     p->tone=haze[s];
+    p->waveColors=wave_palette::extract(*p);
     return p;
 }
 } // namespace mb

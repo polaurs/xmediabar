@@ -123,6 +123,7 @@ struct MediaService::Worker {
     Players desktop;
     PlaybackClock clock;
     ClockResume restart, reconnect;
+    PlayerProcess cloudOwner;
     ActivityPulse pendingPulse;
     int pulseLastCue=0;
     wstring pulseSource,pulseIdentity;
@@ -243,7 +244,7 @@ struct MediaService::Worker {
         if (index<0) {
             desktop.observe({});
             if (active) bind(nullptr);
-            if(SUCCEEDED(state.error))reconnect={}; // the previous player went away
+            if(SUCCEEDED(state.error)){reconnect={};cloudOwner={};} // the previous player went away
             clock={};
             state.track={};
             if(config.pinned==QQSessionPin)state.status=L"等待 QQ 音乐开启 SMTC 并播放歌曲";
@@ -256,7 +257,7 @@ struct MediaService::Worker {
         if (external[index]) {
             desktop.observe({});
             if (active) bind(nullptr);
-            restart={};reconnect={};
+            restart={};reconnect={};cloudOwner={};
             auto next=*external[index];
             const auto now=ticks();
             if(next.source.starts_with(L"title/")) {
@@ -270,8 +271,14 @@ struct MediaService::Worker {
         }
         auto s=controls[index];
         auto const& item=state.sources[index];
-        bool changed=state.track.source!=item.key || !active || active!=s;
+        const bool cloud=config.desktop && item.display==L"网易云音乐";
+        if(!cloud)cloudOwner={};
+        const bool replaced=cloud && cloudOwner.replaced_by(adapters->cloudProcess);
+        const bool changed=replaced || state.track.source!=item.key || !active || active!=s;
         if (changed) bind(s);
+        // Even a surviving SMTC proxy may now belong to a new process.
+        // Discard both old anchors and re-read that process's metadata.
+        if(replaced){restart={};reconnect={};}
         Track next;
         next.source=item.key; next.app=item.app; next.player=item.display;
         next.playing=item.playing;
@@ -353,8 +360,12 @@ struct MediaService::Worker {
                 return source.key.starts_with(L"smtc/") && source.app==next.app;
             })==1;
             if(only && !sample.duration && sample.raw<=0) {
-                if(reconnect.at)reconnect.restore(next,now,ClockAnchor::Reconnect);
-                else if(config.desktop && restart.at)restart.restore(next,now,ClockAnchor::Restart);
+                if(reconnect.at) {
+                    // The desktop worker may still have a pre-restart snapshot.
+                    // Recheck the previous owner before transferring its clock.
+                    if(!cloudOwner.pid || cloudOwner.still_running())
+                        reconnect.restore(next,now,ClockAnchor::Reconnect);
+                } else if(config.desktop && restart.at)restart.restore(next,now,ClockAnchor::Restart);
                 if((flags&16) && config.desktop && state.status.empty()) {
                     std::lock_guard lock(mutex);
                     if(next.source==pulseSource && next.identity()==pulseIdentity)

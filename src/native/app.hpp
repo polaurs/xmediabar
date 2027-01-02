@@ -190,7 +190,8 @@ public:
     Tick lastSong=0, noticeEnd=0, volumeEnd=0, previewEnd=0, lastMediaNotice=0, lastAudioNotice=0;
     Tick lastActivity=0, lastAudioRead=0, nextDevice=0;
     Tick reclaimAfter=0, lastReclaim=0;
-    float phase=0, spin=0;
+    float phase=0, spin=0, islandAngle=0;
+    void advance_rotation(float seconds);
     int position=0, lyricTime=0, row=-1, plainRow=0;
     bool waitingForClock=false;
     int page=0, folderPage=0, mixPage=0, subPage=0, galleryPage=0, songPage=0, devicePage=0, sourcePage=0;

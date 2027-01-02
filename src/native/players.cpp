@@ -170,10 +170,12 @@ struct Players::Worker {
             Track observed;
             std::deque<std::pair<Request,Track>> actions;
             {std::lock_guard lock(mutex);local=config;observed=interested;actions.swap(queue);}
-            state.tracks.clear();state.observed.reset();
+            state.tracks.clear();state.observed.reset();state.cloudProcess={};
             cloud.refresh(state,observed,local,ticks());
             try {
                 vector<PlayerWindow> windows=local.desktop?player_windows():vector<PlayerWindow>{};
+                if(observed.player==L"网易云音乐" && observed.source.starts_with(L"smtc/"))
+                    state.cloudProcess=cloud_process(windows);
                 HWND aimpWindow=local.desktop?FindWindowW(L"AIMP2_RemoteInfo",nullptr):nullptr;
                 for (auto const& [r,t]:actions) {
                     if(wake->stop) break;

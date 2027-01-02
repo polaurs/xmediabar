@@ -143,6 +143,16 @@ int main() try {
           aligned.find("clock_anchor=audio_cycle")!=string::npos &&
           aligned.find("uncertain_start=0")!=string::npos &&
           aligned.find("Private")==string::npos && aligned.find("playingList")==string::npos);
+    now+=62000;t.gapAt=now-220;t.gapMs=3200;frame(60300);
+    CHECK(flush() && latest(root).find("event=audio_gap elapsed_ms=3200")!=string::npos);
+    CHECK(latest(root).find("audio_gap_ms=3200 gap_age_ms=220")!=string::npos);
+    CHECK(latest(root).find("Private")==string::npos);
+    now+=61000;frame(121300);
+    CHECK(!r.result(true).has_value());
+    r.stop();CHECK(clear(root));
+    CHECK(r.start(root));frame(121300);
+    CHECK(!r.result(true).has_value() && r.report(Fault::LyricMismatch) && flush());
+    CHECK(latest(root).find("audio_gap_ms=")==string::npos); // no backfill on opt-in
     r.stop();CHECK(clear(root));
 
     // Exactly the configured decimal byte ceiling. No temporary duplicate

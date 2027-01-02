@@ -2,11 +2,7 @@
 #include "common.hpp"
 
 namespace mb::restart {
-struct Player {
-    DWORD pid=0;
-    uint64_t created=0;
-    bool operator==(Player const&) const=default;
-};
+using Player=PlayerProcess;
 struct Moment {
     Tick now=0,awake=0;
 };

@@ -71,7 +71,9 @@ fn syncDetails(p: u.Ui): void {
   field(p, 531, 448, "曲目信息", 7);
   s.detail(p, "播放时持续检查进度。每分钟用新的有效读数校准小偏差，跳转时立即跟随。", 507);
   if (b.flag("canAlign")) {
-    s.detail(p, "上报进度缺失或停滞。可以按播放器时间校准，也可以在展开卡片里选句对齐。", 535);
+    const gap = b.str("clockGap");
+    if (gap != "") { s.detail(p, gap, 535); }
+    else { s.detail(p, "上报进度缺失或停滞。可以按播放器时间校准，也可以在展开卡片里选句对齐。", 535); }
   } else {
     s.detail(p, "上报位置对应时间轴上次更新的时刻，胶囊会根据播放状态继续计时。", 535);
   }

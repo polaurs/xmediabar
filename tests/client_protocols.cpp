@@ -24,6 +24,7 @@ static Response json(string const& data){return {200,{data.begin(),data.end()}};
 namespace mb {
 wstring process_name(DWORD){std::abort();}
 vector<PlayerWindow> player_windows(){std::abort();}
+PlayerProcess cloud_process(std::span<const PlayerWindow>){std::abort();}
 std::optional<Track> desktop_track(PlayerWindow const&){std::abort();}
 bool inspect_window(PlayerWindow const&,Track&){std::abort();}
 bool control_window(PlayerWindow const&,Track const&,Request const&){std::abort();}

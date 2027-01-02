@@ -15,7 +15,7 @@ constexpr Cause causes[]={
     {"slow_frame",L"绘制耗时过长"},{"draw_failed",L"窗口绘制失败"},
     {"ui_stall",L"界面卡顿"},{"high_cpu",L"进程 CPU 持续偏高"},
     {"high_memory",L"进程内存偏高"},{"gui_handles",L"图形句柄过多"},
-    {"past_last_cue",L"缺少时长且已超出末句"}
+    {"past_last_cue",L"缺少时长且已超出末句"},{"audio_gap",L"本地估时已扣除音频中断"}
 };
 static_assert(std::size(causes)==size_t(Fault::Count));
 using Key=std::array<UCHAR,32>;
@@ -133,6 +133,8 @@ struct Snapshot {
     bool local=false,uncertain=false;
     ClockAnchor anchor=ClockAnchor::None;
     Tick anchoredAt=0;
+    Tick gapAt=0;
+    unsigned gapMs=0;
     int cycleMs=0;
     unsigned loops=0,switches=0;
     Tick changed=0,now=0;
@@ -160,6 +162,7 @@ struct Snapshot {
         static_assert(std::size(anchors)==size_t(ClockAnchor::CycleCandidate)+1);
         out<<"clock_anchor="<<anchors[int(anchor)]<<" anchor_age_ms="<<(anchoredAt && now>=anchoredAt?now-anchoredAt:0)
            <<" uncertain_start="<<uncertain<<" cycle_ms="<<cycleMs<<"\n";
+        if(gapMs)out<<"audio_gap_ms="<<gapMs<<" gap_age_ms="<<(now-gapAt)<<"\n";
         out<<"offset_ms="<<offset<<" file_offset_ms="<<(lyrics?lyrics->offset:0)
            <<" lines="<<(lyrics?lyrics->lines.size():0)<<" timed="<<(lyrics && lyrics->timed)
            <<" last_cue_ms="<<(lyrics?lyrics->cycle_cue():0)<<"\n";
@@ -184,7 +187,7 @@ struct Recorder::Session {
     Snapshot data;
     Meter meter;
     std::array<Tick,size_t(Fault::Count)> last{};
-    Tick endSince=0,missingSince=0,waitingSince=0,published=0;
+    Tick endSince=0,missingSince=0,waitingSince=0,published=0,since=0;
     uint64_t revision=0;
     Fault pressure=Fault::Count;
     bool missingReported=false,slowReported=false,pastReported=false;
@@ -248,6 +251,11 @@ void Recorder::observe(Frame const& f) {
     auto& s=*session;auto& d=s.data;
     auto const& t=f.track;
     const Tick now=f.now;
+    if(!s.since)s.since=now;
+    const bool gap=t.gapAt>=s.since && t.gapAt<=now && t.gapMs>0 && t.localClock;
+    const bool corrected=gap && t.gapAt!=d.gapAt && now-t.gapAt<=6000;
+    d.gapAt=gap?t.gapAt:0;
+    d.gapMs=gap?t.gapMs:0;
     bool changed=d.current!=f.identity || d.source!=player(t);
     if(changed) {
         if(!d.current.empty())s.remember_previous();
@@ -293,6 +301,7 @@ void Recorder::observe(Frame const& f) {
         if(!start)start=now;
         return now-start>=limit;
     };
+    if(corrected && playing)report(Fault::AudioGap,t.gapMs);
     if(loop && playing)report(Fault::InferredLoop);
     if(sustained(playing && t.duration>0 && f.position>=t.duration,s.endSince,3500))
         report(Fault::AtEnd,now-s.endSince);

@@ -1,0 +1,56 @@
+// The audio worker already smooths 32 logarithmic FFT magnitudes. Keep the
+// three traces disjoint, including in mirror mode. This file has no UI state.
+import { math } from "std";
+import * as timing from "./timing";
+
+export type Trace = {
+  first: usize;
+  count: usize;
+  energy: f32;
+  phase: f32;
+  cycles: f32;
+  offset: f32;
+  gain: f32;
+};
+
+// At 48 kHz the boundaries are about 42 Hz, 269 Hz, 2.5 kHz and 16 kHz.
+// A narrow transient must survive averaging. Higher bands generally have
+// smaller magnitudes, so give them a little more headroom on the display.
+export fn trace(bands: Slice<f32>, lane: i32, seconds: f32): Trace {
+  let first: usize = 0;
+  let count: usize = 10;
+  let speed: f32 = 0.62;
+  let gain: f32 = 1.16;
+  if (lane == 1) { first = 10; count = 12; speed = -0.86; gain = 1.47; }
+  if (lane == 2) { first = 22; speed = 1.13; gain = 1.98; }
+  let sum: f32 = 0;
+  let peak: f32 = 0;
+  for (let i: usize = 0; i < count; i++) {
+    const value = bands[first + i];
+    if (value > peak) { peak = value; }
+    sum = sum + value;
+  }
+  const energy = timing.clamp((0.58 * peak + 0.42 * sum / (count as f32) - 0.016) * gain, 0, 1);
+  const id = lane as f32;
+  const phase = 6.2831853 * seconds * speed + id * 2.1 + energy * 1.1;
+  return { first, count, energy, phase, cycles: 1.42 + 0.86 * id, offset: (1 - id) * 0.26, gain };
+}
+
+// Normalized, signed displacement. The carrier shifts the peaks sideways;
+// individual FFT bins control the local contour. Silent input stays flat.
+export fn displacement(bands: Slice<f32>, line: Trace, x: f32, mirror: boolean): f32 {
+  if (line.energy <= 0 || x <= 0 || x >= 1) { return 0; }
+  let sample = x;
+  let distance = x;
+  if (mirror) { sample = math.abs(2 * x - 1); distance = sample * 0.5; }
+  const bin = std.floor(((line.count - 1) as number) * (sample as number) + 0.5) as usize;
+  const index = line.first + bin;
+  const level = timing.clamp(bands[index] * line.gain, 0, 1);
+  const amount = 0.72 * line.energy + 0.28 * level;
+  const theta = distance * 6.2831853 * line.cycles + line.phase + 1.35 * (level - line.energy);
+  const wave = 0.82 * math.sin(theta) + 0.18 * math.sin(theta * 2.0 - line.phase * 3.0);
+  const edge = 1 - 4 * x * (1 - x);
+  const envelope = 1 - edge * edge * edge;
+  const spread = line.offset * timing.clamp(line.energy * 2.8, 0, 1);
+  return envelope * (spread + (1 - math.abs(line.offset)) * amount * wave);
+}

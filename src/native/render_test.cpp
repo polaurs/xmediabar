@@ -13,9 +13,33 @@ void App::render_setup() {
     };
     page=clamp(frame-1,0,8);subPage=0;
     searchOpen=false;searchText.clear();searchIndex=0;
-    phase=7.5f;spin=0.22f;volumeEnd=0;noticeEnd=0;
+    phase=7.5f;spin=0.22f;islandAngle=0.55f;volumeEnd=0;noticeEnd=0;
     gallery=false;isVertical=false;isDocked=true;
+    if(frame>=95 && frame<=108) {
+        prefs=Preferences{};prefs.temporary=true;
+        const bool lower=frame>=107, compact=frame==99 || frame==100;
+        const bool light=frame==100 || frame==101 || frame==102;
+        demo=true;demoPlaying=frame!=105 && frame!=106;
+        demo_track(compact?1:light || lower?2:0);
+        track.position=26600;track.sampled=now;noticeEnd=0;
+        page=0;subPage=8;sampleLight=light;glassSample=0;
+        prefs.set(L"theme",light?2:1);prefs.set(L"floating",1);prefs.set(L"floatMode",lower?2:1);
+        prefs.set(L"edgeStyle",0);prefs.set(L"waveStyle",2);prefs.set(L"waveCover",frame!=97);
+        prefs.set(L"islandSpin",frame!=103 && frame!=104);
+        prefs.set(L"mirror",frame==101 || frame==102);
+        prefs.set(L"waveHeight",frame==101?55:frame==102?135:100);
+        islandOpen=compact || lower?0.f:1.f;
+        if(frame==96 || frame==104 || frame==108)islandAngle+=1.8f;
+        if(frame==98)phase+=0.36f;
+        if(frame==106)advance_rotation(4.f);
+        if(compact){show(Float,292,48,1.5f);show(Settings,836,636,light?1.5f:1.f);}
+        else if(lower)show(Float,412,66,1.5f);
+        else show(Float,354,134,1.5f);
+        if(frame==101 || frame==102)show(Bar,380,44,1.5f);
+        return;
+    }
     if(frame>=91) {
+        if(frame==109)frame=91;
         prefs=Preferences{};prefs.temporary=true;
         demo=true;demoPlaying=true;demo_track(0);demo=false;
         page=1;subPage=frame>=93?1:7;
@@ -28,6 +52,7 @@ void App::render_setup() {
         if(frame==91) {
             track.localClock=true;track.caps=Toggle|Previous|Next;track.uncertainStart=true;
             track.durationSource=DurationSource::NetEaseQueue;track.anchor=ClockAnchor::Joined;
+            if(frameNo==109){track.gapMs=3200;track.gapAt=now;}
             session->fields.timeline={0,0,-1,0};
         } else {
             track.localClock=false;track.caps=Toggle|Seek;track.uncertainStart=false;
@@ -191,7 +216,7 @@ void App::render_setup() {
         prefs.set(L"updateAuto",0);
         if(frame==77 || frame==78) {
             auto& r=updateInfo.release;
-            r.version=L"0.1.20-beta";r.newer=true;
+            r.version=L"0.1.21-beta";r.newer=true;
             auto base=L"XMediaBar-"+r.version+L"-win-x64";
             r.msi={base+L".msi",wstring(64,L'0'),1138688};
             r.zip={base+L".zip",wstring(64,L'0'),1113046};
@@ -360,7 +385,9 @@ bool App::capture(int index,void const* pixels,int w,int h) {
         if(frameNo==90 && (row<0 || waitingForClock || !has(L"alignClock") ||
                            text(L"clockAction")!=L"循环待确认 · 校准"))return false;
     }
-    if(index==Settings && frameNo>=91) {
+    if(index==Settings && frameNo==109 && (!has(L"alignClock") ||
+        text(L"clockGap").find(L"3200")==wstring::npos))return false;
+    if(index==Settings && frameNo>=91 && frameNo<=94) {
         if(frameNo==91 && (!has(L"alignClock") || text(L"sessionValue",0)!=L"未提供" ||
             text(L"sessionValue",1)!=L"未提供" || text(L"sessionValue",4)!=L"未提供" ||
             text(L"clockLength")!=L"网易云本地时长 4:19"))return false;
@@ -368,10 +395,13 @@ bool App::capture(int index,void const* pixels,int w,int h) {
             text(L"sessionValue",1)!=L"4:19" || text(L"sessionValue",4)!=L"单曲循环"))return false;
         if(frameNo>=93 && (!has(L"desktop") || has(L"cloudQueue")!=(frameNo==93)))return false;
     }
-    if(frameNo>=80 && frameNo<=87 && index==Settings) {
+    if(frameNo>=95 && frameNo<=108 && index==Float) {
+        if(!has(L"panel") || ((frameNo!=99 && frameNo!=100) && (!has(L"toggle") || !has(L"next"))))return false;
+    }
+    if(((frameNo>=80 && frameNo<=87) || frameNo==99 || frameNo==100) && index==Settings) {
         if(!has(L"sampleLight") || !has(L"glassSample") || !has(L"inspectPart"))return false;
         if(subPage==7 && (!has(L"finish") || !has(L"widthMode") || !has(L"fitFloat")))return false;
-        if(subPage==8 && (!has(L"edgeGlow") || !has(L"waveStyle") || !has(L"spectrum")))return false;
+        if(subPage==8 && (!has(L"edgeGlow") || !has(L"waveStyle") || !has(L"spectrum") || !has(L"waveCover")))return false;
     }
     if(index==Quick){
         if(!has(L"quickMore") || !has(L"finish") || !has(L"mode") || !has(L"studio") ||

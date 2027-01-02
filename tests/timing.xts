@@ -1,6 +1,7 @@
 import * as t from "../src/timing";
 import * as bar from "../src/bar_layout";
 import * as ranges from "../src/prefs/ranges";
+import * as wave from "../src/waveform";
 import { math } from "std";
 
 fn checkRanges(): boolean {
@@ -21,6 +22,45 @@ fn checkRanges(): boolean {
       last = change.value;
     }
     if (last != item.high) { return false; }
+  }
+  return true;
+}
+
+fn checkTraces(): boolean {
+  let bands: Array<f32, 32>;
+  for (let i: usize = 0; i < 32; i++) { bands[i] = 0; }
+  for (let lane: i32 = 0; lane < 3; lane++) {
+    const flat = wave.trace(bands, lane, 1.2);
+    if (flat.energy != 0 || wave.displacement(bands, flat, 0.5, false) != 0) { return false; }
+  }
+  // Each input must reach exactly one line, even a single narrow peak.
+  for (let i: usize = 0; i < 32; i++) {
+    bands[i] = 1;
+    for (let lane: i32 = 0; lane < 3; lane++) {
+      const line = wave.trace(bands, lane, 7);
+      let group: i32 = 0;
+      if (i >= 10) { group = 1; }
+      if (i >= 22) { group = 2; }
+      if ((line.energy > 0) != (lane == group) || line.energy > 1) { return false; }
+    }
+    bands[i] = 0;
+  }
+  for (let i: usize = 0; i < 32; i++) { bands[i] = 0.25 + (i as f32) * 0.018; }
+  for (let lane: i32 = 0; lane < 3; lane++) {
+    const start = wave.trace(bands, lane, 0);
+    const later = wave.trace(bands, lane, 0.37);
+    let drift: f32 = 0;
+    for (let i: usize = 0; i <= 16; i++) {
+      const x = (i as f32) / 16;
+      const a = wave.displacement(bands, start, x, false);
+      const b = wave.displacement(bands, later, x, false);
+      const c = wave.displacement(bands, start, x, true);
+      const d = wave.displacement(bands, start, 1 - x, true);
+      if (math.abs(c - d) > 0.0001 || math.abs(a) > 1 || math.abs(b) > 1 || math.abs(c) > 1) { return false; }
+      if ((i == 0 || i == 16) && (a != 0 || b != 0 || c != 0)) { return false; }
+      drift = drift + math.abs(a - b);
+    }
+    if (drift < 1.5) { return false; }
   }
   return true;
 }
@@ -60,6 +100,7 @@ fn main(): i32 {
     }
   }
   if (!checkRanges()) { return 11; }
-  std.println("XTS timing, seek, drum, marquee, slider ranges and 122752 bar layouts ok");
+  if (!checkTraces()) { return 15; }
+  std.println("XTS timing, seek, drum, marquee, slider ranges, 32 isolated bands, 3 moving traces and 122752 bar layouts ok");
   return 0;
 }

@@ -39,7 +39,7 @@ int App::boot() {
         }
         else if(arg==L"--background")background=true;
         else if(arg==L"--render-test" || arg==L"--render-all") {
-            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:94;
+            demo=true;quiet=true;renderTest=true;frameLimit=arg==L"--render-test"?12:109;
         } else if(arg==L"--probe") {probeOnly=true;quiet=true;}
         else if(arg==L"--exercise") {demo=true;quiet=true;exercise=true;}
         else if(arg==L"--stress") {demo=true;quiet=true;stress=true;}
@@ -339,6 +339,14 @@ void App::present(int i,bool ok) {
     }
 }
 
+void App::advance_rotation(float seconds) {
+    if(sleeping || !playing() || !prefs.get(L"motion"))return;
+    constexpr float turn=6.2831853f;
+    const float delta=seconds*turn/prefs.get(L"spinSeconds");
+    if(prefs.get(L"spin"))spin=fmodf(spin+delta,turn);
+    if(prefs.get(L"islandSpin"))islandAngle=fmodf(islandAngle+delta,turn);
+}
+
 bool App::step(int delay) {
     if(!run || (frameLimit && frameNo>=frameLimit))return false;
     borrowed.clear();
@@ -373,10 +381,8 @@ bool App::step(int delay) {
     // Process queued actions against the very snapshot that produced their
     // hit targets. The service verifies song and session again before acting.
     if(actions.empty()){update_media();update_tick();}
-    if(!sleeping && prefs.get(L"motion")) {
-        phase=fmodf(phase+seconds,7200.f);
-        if(playing() && prefs.get(L"spin"))spin=fmodf(spin+seconds*6.2831853f/prefs.get(L"spinSeconds"),6.2831853f);
-    }
+    if(!sleeping && prefs.get(L"motion"))phase=fmodf(phase+seconds,7200.f);
+    advance_rotation(seconds);
     if(views[Deck].visible && !sleeping){
         float targetArm=playing()?1.f:0.f;
         if(targetArm!=armPosition){

@@ -169,13 +169,16 @@ fn materials(p: u.Ui): void {
 }
 
 const meters: Array<string> = ["细线", "圆柱", "连续波形"];
+const bandNames: Array<string> = ["低频", "中频", "高频"];
 fn lights(p: u.Ui): void {
   s.toggleAt(p, "edgeGlow", "玻璃边光", 232, 292, 175);
   s.choices(p, "edgeStyle", 292, "静态", "流光", "随音乐", "");
   s.label(p, "边光强度", 337);
   s.slider(p, "edgePower", 337);
   s.rule(p, 367);
-  s.pair(p, "barSpectrum", "显示频谱", "mirror", "镜像频谱", 398);
+  s.toggleAt(p, "barSpectrum", "显示频谱", 232, 398, 166);
+  s.toggleAt(p, "mirror", "镜像频谱", 434, 398, 166);
+  s.toggleAt(p, "waveCover", "封面取色", 636, 398, 166);
   for (let j: i32 = 0; j < 3; j++) {
     const left = 232 + (j as f32) * 194;
     const chosen = b.get("waveStyle") == j;
@@ -190,11 +193,20 @@ fn lights(p: u.Ui): void {
     u.label(p, meters[j as usize], left + 76, 428, 90, 57, 13, 1, color, 1);
   }
   s.label(p, "频谱高度", 519);
+  if (b.get("waveStyle") == 2 || (b.flag("waveCover") && p.art)) {
+    for (let i: usize = 0; i < 3; i++) {
+      const color = u.traceColor(p, i as i32);
+      const left = 317 + (i as f32) * 55;
+      g.oval(p.c, left, 519, 3.7, 3.7, 0, color, 1);
+      u.label(p, bandNames[i], left + 9, 505, 35, 28, 11.5, 0, p.ink, 0.8);
+    }
+  }
   s.slider(p, "waveHeight", 519);
   s.label(p, "声音来源", 562);
   s.choices(p, "spectrum", 562, "关闭", "当前播放器", "系统混音", "");
   if (!b.flag("motion")) { s.detail(p, "动态效果已关闭，边光保持静止。", 601); }
   else if (!b.flag("capturing")) { s.detail(p, "当前没有音频数据。预览使用模拟波形，不会开启采集。", 601); }
+  else if (b.get("waveStyle") == 2) { s.detail(p, "三条折线分别跟随低、中、高频。开启封面取色后，颜色会随专辑封面变化。", 601); }
   else { s.detail(p, "频谱与边光跟随所选音源，暂停播放后停止律动。", 601); }
 }
 export fn draw(p: u.Ui, effects: boolean): void {
