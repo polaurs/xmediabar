@@ -42,9 +42,9 @@ Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交
 
 ## 构建
 
-使用 Windows x64、PowerShell 7.2+、**xtsc Windows v116 或更新版本**和配套 LLVM-MinGW 工具链、MSVC 2022 桌面 C++ 组件以及含 C++/WinRT 的 Windows SDK。将 `xframe` 与 `xmediabar` 放在同一父目录下。构建默认使用 PATH 上的 `xtsc`，也可以指定 `-Compiler` 和 `-Toolchain`。
+使用 Windows x64、PowerShell 7.2+、**xtsc Windows v120 或更新版本**和配套 LLVM-MinGW 工具链、MSVC 2022 桌面 C++ 组件以及含 C++/WinRT 的 Windows SDK。将 `xframe` 与 `xmediabar` 放在同一父目录下。构建默认使用 PATH 上的 `xtsc`，也可以指定 `-Compiler` 和 `-Toolchain`。
 
-[xts.json](xts.json) 和 [xts.lock](xts.lock) 锁定同级的 [XFrame](https://github.com/polaurs/XFrame) **0.2.1-dev**。这个版本的绘图入口支持同步借用短文本。更新项目时请同时更新框架。构建会先检查值分派语法和依赖锁，再编译 Windows 宿主。旧版编译器的相对导入兼容脚本已移除。
+[xts.json](xts.json) 和 [xts.lock](xts.lock) 锁定同级的 [XFrame 0.2.2-dev](https://github.com/polaurs/XFrame/tree/v0.2.2-dev)。更新源码时请同时更新框架。构建会先从 [host.xts](src/host.xts) 生成 `build/host.imports.h`，检查依赖锁和只读指针声明。C++ 宿主编译时会核对签名。导入头内容变化会使 `bridge.cpp` 重新编译。安装版和便携版均无需单独安装编译器或框架。
 
 ```powershell
 ./build.ps1 build
@@ -58,10 +58,10 @@ Windows 上的音乐胶囊。曲目和播放来自现有播放器，界面与交
 
 辅助程序、宿主对象、DLL、图标、资源与 GUI 副本按输入和产物的内容摘要复用。首次切换到新版脚本会重建原生对象。用 `./build.ps1 build -Rebuild` 强制重建并禁用本次 XTS 缓存。更换同版本 SDK 的系统头文件或库后也请执行一次强制重建。
 
-同级目录有完整的 v116 自举包时，可对照 stage2 整程序和 stage3 分模块构建。使用同一编译器时，直接运行 `./tests/compilers.ps1` 即可。
+同级目录有完整的 v120 自举包时，可对照 stage2 整程序和 stage3 分模块构建。使用同一编译器时，直接运行 `./tests/compilers.ps1` 即可。
 
 ```powershell
-$bundle = (Resolve-Path ../xtsc/dist/xtsc-windows-x64-v116).Path
+$bundle = (Resolve-Path ../xtsc/dist/xtsc-windows-x64-v120).Path
 $cc = "$bundle/stage2/xtsc.exe"
 & $cc lock --check
 & $cc --check --json --locked src/main.xts | ConvertFrom-Json | Select-Object success,diagnostics
@@ -104,7 +104,7 @@ Melos 整体按 [GPL-3.0-or-later](https://github.com/Yourkaikai/Melos/blob/4a56
 
 Copyright © 2027 polaurs。XMediaBar 自有代码与文档采用 [MIT + No Claude License 1.0](LICENSE)（`LicenseRef-MITNC-1.0`）。源码可见，使用与再分发受第 2 条限制。此许可与标准 MIT 有别，未获 OSI 开源认证。再分发时须保留版权、许可声明和第 2 条限制，完整条款以许可原文为准。
 
-- ZIP 便携包和 MSI 安装目录中的 `LICENSE.txt` 覆盖本项目与 [XFrame 0.2.1-dev](https://github.com/polaurs/XFrame/blob/main/LICENSE)，两份版权与许可声明相同。`XTSC.txt` 单独保留 [xtsc 运行库的版权与许可声明](docs/licenses/XTSC.txt)。
+- ZIP 便携包和 MSI 安装目录中的 `LICENSE.txt` 覆盖本项目与 [XFrame 0.2.2-dev](https://github.com/polaurs/XFrame/blob/v0.2.2-dev/LICENSE)，两份版权与许可声明相同。`XTSC.txt` 单独保留 [xtsc 运行库的版权与许可声明](docs/licenses/XTSC.txt)。
 - 播放器、在线服务、音乐、歌词和封面的权利归各自权利人。示例图片来自程序的静音演示，发行包未附带商业音乐或歌词。
 
 ## 更多预览

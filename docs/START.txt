@@ -1,4 +1,4 @@
-XMediaBar 0.1.15-beta  ·  Windows x64
+XMediaBar 0.1.16-beta  ·  Windows x64
 ===============================
 
 桌面音乐胶囊，可放在任务栏、屏幕顶部或下方中央。音乐由你自己的播放器播放。
@@ -211,7 +211,7 @@ QQ 音乐与专属版本
 许可
 • XMediaBar 自有代码和文档采用 MIT + No Claude License 1.0（MITNC-1.0）。
   源码可见，使用与再分发有限制。请阅读同目录的 LICENSE.txt 并保留许可声明。
-• XFrame 0.2.1-dev 的版权及 MITNC-1.0 许可声明与同目录的 LICENSE.txt 相同。
+• XFrame 0.2.2-dev 的版权及 MITNC-1.0 许可声明与同目录的 LICENSE.txt 相同。
   XFrame 主页 https://github.com/polaurs/XFrame
 • xtsc 运行库的原始版权和许可声明见同目录的 XTSC.txt。
   播放器、服务、音乐、封面和歌词不在本项目授权内。

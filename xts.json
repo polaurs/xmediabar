@@ -1,5 +1,5 @@
 {
   "dependencies": {
-    "xframe": { "path": "../xframe", "version": "0.2.1-dev" }
+    "xframe": { "path": "../xframe", "version": "0.2.2-dev" }
   }
 }

@@ -2,6 +2,6 @@
   "format": "xts-local-1",
   "packages": [
     { "name": "$root", "dependencies": {"xframe": "../xframe"} },
-    { "name": "xframe", "version": "0.2.1-dev", "dependencies": {} }
+    { "name": "xframe", "version": "0.2.2-dev", "dependencies": {} }
   ]
 }

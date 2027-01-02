@@ -1,6 +1,6 @@
 #requires -Version 7.2
 # Compare whole-program and split Release builds using the same locked inputs.
-# A second v116+ compiler (e.g. stage3) is optional.
+# A second v120+ compiler (e.g. stage3) is optional.
 [CmdletBinding()]
 param(
     [string]$Compiler = 'xtsc',

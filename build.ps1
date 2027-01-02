@@ -24,22 +24,27 @@ try {
     $frameRoot = (Resolve-Path -LiteralPath $dep.path).Path
     $frameVersion = (Get-Content -Raw -LiteralPath "$frameRoot/VERSION").Trim()
     if ($frameVersion -ne $dep.version) { throw "XFrame $($dep.version) required, found $frameVersion" }
-    # --version does not distinguish bootstrap revisions. Check the lock
-    # and one small module that uses v116 switch before compiling the host.
-    $check = & $compilerFile.FullName src/bar_layout.xts --locked --check --json
+    # Check the lock and v120 pointer types before changing INCLUDE/LIB for MSVC.
+    # Only the application's own imports belong in the host DLL.
+    [void][IO.Directory]::CreateDirectory("$PSScriptRoot/build/obj")
+    $imports = 'build/host.imports.h'
+    $headerFlags = @('src/host.xts','--locked','--release','--emit=import-header','--import-prefix','xmb_','-o',$imports)
+    if ($Rebuild -or $Action -eq 'package') { $headerFlags += '--no-cache' }
+    else { $headerFlags += @('--cache-dir','build/xts-cache') }
+    $check = & $compilerFile.FullName @headerFlags
     if ($LASTEXITCODE -ne 0) {
         $report = $check | ConvertFrom-Json -ErrorAction SilentlyContinue
+        if (!$report.diagnostics) { Write-Host $check }
         foreach ($d in $report.diagnostics | Select-Object -First 5) {
             Write-Host "$($d.path)($($d.line),$($d.column)) $($d.code) $($d.message)"
         }
-        throw 'XTS check failed. Use xtsc Windows v116 or later and verify xts.lock with xtsc lock --check.'
+        throw 'Cannot generate host imports. Use xtsc Windows v120 or later (ReadonlyPtr) and verify xts.lock with xtsc lock --check.'
     }
     $tc = Get-NativeToolchain
     $flags = Get-XmbCompileFlags
     $libraries = Get-XmbSystemLibraries
     $version = (Get-Content -Raw ./VERSION).Trim()
     Write-Host "XMediaBar $version / XFrame $frameVersion / MSVC $($tc.Tools) / Windows SDK $($tc.Sdk)"
-    [void][IO.Directory]::CreateDirectory("$PSScriptRoot/build/obj")
     . ./tools/Build-Config.ps1
     Write-XmbConfig $version $UpdateBase "$pwd/build/xmb_build.h"
     $convert = Join-Path (Split-Path -Parent $tc.Link) 'cvtres.exe'
@@ -53,7 +58,9 @@ try {
     foreach ($source in Get-ChildItem -Path src/native/*.cpp) {
         $object = "build/obj/$($source.BaseName).obj"
         $objects += $object
-        $key = Get-XmbBuildKey @($source.FullName) @($nativeKey)
+        $inputsForObject = @($source.FullName)
+        if ($source.BaseName -eq 'bridge') { $inputsForObject += $imports }
+        $key = Get-XmbBuildKey $inputsForObject @($nativeKey)
         if ($Rebuild -or !(Test-XmbBuildOutput $key @($object))) {
             $pending += $source.FullName
             $keys[$object] = $key
@@ -107,6 +114,7 @@ try {
     } -Force:$Rebuild
     if ($Action -in 'test','package') {
         ./tests/build_cache.ps1
+        ./tests/host_imports.ps1 -Header $imports -Toolchain $Toolchain
         & "$frameRoot/build.ps1" test -Compiler $compilerFile.FullName -Toolchain $Toolchain
         Invoke-XmbTool $compilerFile.FullName @('tests/timing.xts','--release','--no-alloc','--no-cache','-o','build/timing.exe')
         Invoke-XmbTool './build/timing.exe' @()

@@ -21,11 +21,11 @@ declare fn nativeCommand(borrow key: string, value: i32, view: i32): void from "
 declare fn nativeBegin(view: i32): boolean from "xmb_begin";
 declare fn nativeHit(view: i32, x: f32, y: f32, w: f32, h: f32, borrow key: string, value: i32): void from "xmb_hit";
 declare fn nativeHover(view: i32, borrow key: string, value: i32): boolean from "xmb_hover";
-declare fn nativePicture(w: Ptr<u32>, h: Ptr<u32>, serial: Ptr<usize>): Ptr<u8> from "xmb_picture";
-declare fn nativeBackground(w: Ptr<u32>, h: Ptr<u32>, serial: Ptr<usize>): Ptr<u8> from "xmb_background";
+declare fn nativePicture(w: Ptr<u32>, h: Ptr<u32>, serial: Ptr<usize>): ReadonlyPtr<u8> from "xmb_picture";
+declare fn nativeBackground(w: Ptr<u32>, h: Ptr<u32>, serial: Ptr<usize>): ReadonlyPtr<u8> from "xmb_background";
 declare fn nativePresent(view: i32, success: boolean): void from "xmb_present";
 declare fn nativeDock(): usize from "xmb_dock";
-declare fn nativeCapture(view: i32, pixels: Ptr<u8>, w: u32, h: u32): boolean from "xmb_capture";
+declare fn nativeCapture(view: i32, pixels: ReadonlyPtr<void>, w: u32, h: u32): boolean from "xmb_capture";
 
 export fn boot(): i32 { unsafe(() => { return nativeBoot(); }); }
 export fn attach(view: i32, w: windows.Window): boolean {
